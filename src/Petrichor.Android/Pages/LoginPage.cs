@@ -18,6 +18,7 @@ public sealed class LoginPage : BasePage
     private readonly Image qrImage=new(){HeightRequest=224,WidthRequest=224,HorizontalOptions=LayoutOptions.Center};
     private readonly Button send;
     private readonly TabStrip tabs;
+    private readonly Func<int, Task> selectMode;
     private readonly IDispatcherTimer timer;
     private CancellationTokenSource? qrLife;
     private bool signingIn;
@@ -29,16 +30,17 @@ public sealed class LoginPage : BasePage
         var heading=Ui.Text("欢迎来到 Petrichor",TypeRole.HeadlineSmall);heading.HorizontalTextAlignment=TextAlignment.Center;stack.Add(heading);
         var intro=Ui.Text("用你的网易云账号，接着听。",TypeRole.BodyMedium,"OnSurfaceVariant");intro.HorizontalTextAlignment=TextAlignment.Center;intro.Margin=new Thickness(0,8,0,24);stack.Add(intro);
         View[] panes=[sms,credentials,qr];var shown=0;
-        tabs=new TabStrip(["手机验证码","账号密码","扫码登录"],index=>Run(async()=>{
+        selectMode=async index=>{
             PageMotion.Swap((VisualElement)panes[shown],(VisualElement)panes[index]);shown=index;
             heading.Text=index!=2?"欢迎来到 Petrichor":"用扫码，接着听。";intro.Text=index!=2?"用你的网易云账号，接着听。":"在另一台设备上使用网易云音乐扫描。";
             if(index!=2)qrLife?.Cancel();else await StartQr();
-        }));
+        };
+        tabs=new TabStrip(["手机验证码","账号密码","扫码登录"],index=>Run(()=>selectMode(index)));
         tabs.Margin=new Thickness(-24,0,-24,16);stack.Add(tabs);
         var number=new Grid{ColumnDefinitions=[new(48),new(1),new(GridLength.Star)],ColumnSpacing=12};number.Add(country);var divider=new BoxView{WidthRequest=1,HeightRequest=24,VerticalOptions=LayoutOptions.Center};divider.SetDynamicResource(BoxView.ColorProperty,"OutlineVariant");number.Add(divider,1);number.Add(phone,2);
         SemanticProperties.SetDescription(country,"手机号国家区号");
         sms.Add(DesignControls.Field("手机号码",number));
-        send=Ui.Button("获取验证码",()=>Run(async()=>{if(DateTimeOffset.UtcNow<AppServices.SmsAvailableAt)return;await AppServices.Api.SendLoginCodeAsync(phone.Text??"",Country(),Token);AppServices.SmsAvailableAt=DateTimeOffset.UtcNow.AddSeconds(60);UpdateCooldown();ShowMessage("验证码已发送，请查看短信。");}),"text");
+        send=Ui.Button("获取验证码",()=>RunCredentialRequest(async()=>{if(DateTimeOffset.UtcNow<AppServices.SmsAvailableAt)return;await AppServices.Api.SendLoginCodeAsync(phone.Text??"",Country(),Token);AppServices.SmsAvailableAt=DateTimeOffset.UtcNow.AddSeconds(60);UpdateCooldown();ShowMessage("验证码已发送，请查看短信。");}),"text");
         sms.Add(DesignControls.Field("短信验证码",code,send,supporting:"验证码将由网易云发送至你的手机。"));
         var smsLogin=Ui.Button("登录",()=>SignIn(()=>AppServices.Api.LoginWithCodeAsync(phone.Text??"",code.Text??"",Country(),Token)));smsLogin.Margin=new Thickness(0,12,0,0);sms.Add(smsLogin);
         var notice=DesignControls.Notice("无需安装网易云音乐。登录凭据仅保存在这台设备的安全存储中。若网易云要求额外验证，会显示真实提示，也可以改用扫码登录。","lock");notice.Margin=new Thickness(0,12,0,0);sms.Add(notice);
@@ -67,9 +69,24 @@ public sealed class LoginPage : BasePage
     private async Task SignIn(Func<Task<UserProfile>> login)
     {
         if(signingIn)return;signingIn=true;qrLife?.Cancel();tabs.IsEnabled=false;sms.IsEnabled=false;credentials.IsEnabled=false;
-        try{await Run(async()=>{await login();Token.ThrowIfCancellationRequested();password.Text="";AppServices.NotifyAccount();await Ui.Pop();});}
+        try{await RunCredentialRequest(async()=>{await login();Token.ThrowIfCancellationRequested();password.Text="";AppServices.NotifyAccount();await Ui.Pop();});}
         finally{signingIn=false;tabs.IsEnabled=true;sms.IsEnabled=true;credentials.IsEnabled=true;UpdateCooldown();}
     }
+
+    private Task RunCredentialRequest(Func<Task> request) => Run(async () =>
+    {
+        var token = Token;
+        try { await request(); }
+        catch (MusicApiException error) when (error.RequiresLoginVerification)
+        {
+            token.ThrowIfCancellationRequested();
+            password.Text = "";
+            if (!await Dialogs.Confirm("网易云要求安全验证", error.Message, "使用扫码登录", "返回", icon: "lock")) return;
+            token.ThrowIfCancellationRequested();
+            tabs.SetSelected(2, animate: true);
+            await selectMode(2);
+        }
+    });
     private void UpdateCooldown(){var seconds=(int)Math.Ceiling((AppServices.SmsAvailableAt-DateTimeOffset.UtcNow).TotalSeconds);send.Text=seconds>0?seconds+" 秒后重试":"获取验证码";send.IsEnabled=seconds<=0;}
     private async Task StartQr()
     {

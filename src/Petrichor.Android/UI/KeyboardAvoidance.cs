@@ -1,3 +1,5 @@
+using AndroidX.Core.View;
+
 namespace Petrichor.Mobile.UI;
 
 // Edge-to-edge Android 15 can keep the MAUI page at full window height even
@@ -22,14 +24,24 @@ internal sealed class KeyboardAvoidance(ContentPage page,View body)
         if(decor==null||page.Content?.Handler?.PlatformView is not global::Android.Views.View root)return;
         using var visible=new global::Android.Graphics.Rect();decor.GetWindowVisibleDisplayFrame(visible);
         var density=decor.Resources!.DisplayMetrics!.Density;
-        NavigationBar.SetImeVisible(decor.Height-visible.Bottom>120*density);
-        var location=new int[2];root.GetLocationOnScreen(location);
-        var covered=Math.Max(0,location[1]+root.Height-visible.Bottom);
-        var insets=AndroidX.Core.View.ViewCompat.GetRootWindowInsets(decor);
-        var navigation=insets?.GetInsets(AndroidX.Core.View.WindowInsetsCompat.Type.SystemBars())?.Bottom??0;
-        covered=Math.Max(0,covered-navigation);
-        // Small differences come from system bar insets, not the IME.
-        var next=covered>100*density?covered/density:0;
+        var location=new int[2];
+        decor.GetLocationOnScreen(location);
+        var windowBottom=location[1]+decor.Height;
+        var insets=ViewCompat.GetRootWindowInsets(decor);
+        var imeVisible=insets?.IsVisible(WindowInsetsCompat.Type.Ime())==true||
+            (visible.Bottom>visible.Top&&windowBottom-visible.Bottom>120*density);
+        NavigationBar.SetImeVisible(imeVisible);
+
+        var next=0d;
+        if(imeVisible&&visible.Bottom>visible.Top)
+        {
+            root.GetLocationOnScreen(location);
+            // Measuring the page can be in progress during GlobalLayout. Never feed
+            // that transient size back into the layout as additional keyboard padding.
+            var pageBottom=Math.Min(location[1]+root.Height,windowBottom);
+            var navigation=insets?.GetInsets(WindowInsetsCompat.Type.SystemBars())?.Bottom??0;
+            next=Math.Max(0,pageBottom-visible.Bottom-navigation)/density;
+        }
         if(Math.Abs(next-bottom)<1)return;
         bottom=next;body.Margin=new Thickness(0,0,0,next);
     }

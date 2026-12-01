@@ -31,7 +31,7 @@ public sealed class PodcastsPage : ListPage
         {
             for(int i=0;i<Math.Min(2,page.Items.Count);i++)
             {
-                var radio=page.Items[i];var tile=new VerticalStackLayout{Spacing=0,InputTransparent=true};var image=new Image{Source=Ui.Art(radio.CoverUrl,400)};tile.Add(Ui.Artwork(image,Md.ShapeLarge));
+                var radio=page.Items[i];var tile=new VerticalStackLayout{Spacing=0,InputTransparent=true};tile.Add(Ui.Artwork(Ui.Art(radio.CoverUrl,400)));
                 var name=Ui.Text(radio.Name,TypeRole.TitleSmall);name.MaxLines=2;name.LineBreakMode=LineBreakMode.TailTruncation;name.Margin=new Thickness(0,8,0,2);tile.Add(name);
                 var about=Ui.Text(radio.Description.Length>0?radio.Description:radio.DjName,TypeRole.BodySmall,"OnSurfaceVariant");about.MaxLines=2;about.LineBreakMode=LineBreakMode.TailTruncation;tile.Add(about);
                 var card=new ContentView{Content=tile};Pressable.Attach(card,()=>Open(new PodcastPage(radio.Id)),radius:Md.ShapeLarge,description:radio.Name);featured.Add(card,i);

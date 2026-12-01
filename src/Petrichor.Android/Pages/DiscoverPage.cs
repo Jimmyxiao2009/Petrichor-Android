@@ -116,9 +116,7 @@ public sealed class CatalogPage : ListPage
         if(row.Value is not Track t){await OnOpen(row);return;}
         if(kind is CatalogKind.Local or CatalogKind.Downloads)
         {
-            var choice=await Actions.Sheet(this,t.Name,t.ArtistText,[("play","立即播放"),("remove","移除本机文件")],AppServices.Offline.Cover(t));
-            if(choice=="play")await OnOpen(row);
-            if(choice=="remove"&&await Dialogs.Confirm("移除本机文件？","将删除应用保存的这份音频文件。","移除",destructive:true,icon:"delete")){await AppServices.Offline.DeleteAsync(t);await Fetch(true);}
+            await Actions.LocalTrackMenu(this,t,()=>OnOpen(row),()=>Fetch(true));
         }
         else await Actions.TrackMenu(this,t);
     }

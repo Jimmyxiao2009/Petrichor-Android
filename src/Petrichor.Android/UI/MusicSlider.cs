@@ -7,14 +7,59 @@ namespace Petrichor.Mobile.UI;
 
 internal sealed class MusicSlider : Slider
 {
+    internal const double TouchHeight = 48;
+    internal const float HandleWidth = 4, HandleHeight = 44;
+    internal static readonly BindableProperty StopColorProperty = BindableProperty.Create(
+        nameof(StopColor), typeof(Color), typeof(MusicSlider));
+
     public bool GestureCancelled {get;internal set;}
     public bool WaitingForSeek {get;set;}
     public bool TouchActive {get;internal set;}
+    internal Color? StopColor => (Color?)GetValue(StopColorProperty);
+
+    internal double HandleCenter => Handler?.PlatformView is SeekBar { Thumb: { } thumb } native
+        ? (native.PaddingLeft + thumb.Bounds.ExactCenterX() - native.ThumbOffset) / native.Resources!.DisplayMetrics!.Density
+        : Width / 2;
 }
 
 internal sealed class MusicSliderHandler : SliderHandler
 {
-    protected override SeekBar CreatePlatformView()=>new MusicSeekBar(Context,(MusicSlider)VirtualView){DuplicateParentStateEnabled=false,Max=(int)SliderExtensions.PlatformMaxValue};
+    private static readonly IPropertyMapper<ISlider, ISliderHandler> MusicMapper = new PropertyMapper<ISlider, ISliderHandler>(SliderHandler.Mapper)
+    {
+        [nameof(ISlider.MinimumTrackColor)] = InvalidateAppearance,
+        [nameof(ISlider.MaximumTrackColor)] = InvalidateAppearance,
+        [nameof(ISlider.ThumbColor)] = InvalidateAppearance,
+        [nameof(MusicSlider.StopColor)] = InvalidateAppearance
+    };
+
+    public MusicSliderHandler() : base(MusicMapper) { }
+
+    private static void InvalidateAppearance(ISliderHandler handler, ISlider slider) => handler.PlatformView?.Invalidate();
+
+    protected override SeekBar CreatePlatformView()
+    {
+        var slider = (MusicSlider)VirtualView;
+        var native = new MusicSeekBar(Context, slider)
+        {
+            DuplicateParentStateEnabled = false,
+            Max = (int)SliderExtensions.PlatformMaxValue,
+            SplitTrack = false,
+            Background = null,
+            ProgressTintList = null,
+            ProgressBackgroundTintList = null,
+            ThumbTintList = null
+        };
+        var density = native.Resources!.DisplayMetrics!.Density;
+        var edgePadding = (int)Math.Round(12 * density);
+        native.SetPadding(edgePadding, 0, edgePadding, 0);
+        native.SetMinimumHeight((int)Math.Round(MusicSlider.TouchHeight * density));
+        native.ProgressDrawable = new WaveTrackDrawable(native, slider);
+        var thumb = new MusicThumbDrawable(native, slider);
+        native.SetThumb(thumb);
+        native.ThumbOffset = thumb.IntrinsicWidth / 2;
+        return native;
+    }
+
     private sealed class MusicSeekBar(global::Android.Content.Context context,MusicSlider slider):SeekBar(context)
     {
         private float downX,downY;

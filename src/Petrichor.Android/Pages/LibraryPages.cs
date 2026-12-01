@@ -38,8 +38,33 @@ public sealed class LibraryPage : ListPage
         Header.Add(Ui.Section("我的歌单",()=>Run(()=>Actions.NewPlaylist(this,refresh:LoadAsync)),actionIcon:"add"));
         SetEmptyView(Ui.Empty("还没有歌单","新建一个歌单，留住喜欢的声音。","playlist"));await Fetch(true);
     }
-    private async Task Fetch(bool reset){var skip=reset?0:offset;var p=await AppServices.Api.GetMyPlaylistsAsync(100,skip,Token);Token.ThrowIfCancellationRequested();var rows=p.Select(Actions.Row).Append(new MediaRow{Title="我的收藏",Value=new CollectionsEntry()});if(reset)Replace(rows);else{if(Rows.LastOrDefault()?.Value is CollectionsEntry)Rows.RemoveAt(Rows.Count-1);Rows.AddRange(rows);}offset=skip+100;more.IsVisible=p.Count==100;}
+    private async Task Fetch(bool reset)
+    {
+        var token=Token;
+        var skip=reset?0:offset;
+        var playlists=await AppServices.Api.GetMyPlaylistsAsync(100,skip,token);
+        token.ThrowIfCancellationRequested();
+        var rows=playlists.Select(Actions.Row).Append(new MediaRow{Title="我的收藏",Value=new CollectionsEntry()});
+        if(reset)Replace(rows);
+        else
+        {
+            if(Rows.LastOrDefault()?.Value is CollectionsEntry)Rows.RemoveAt(Rows.Count-1);
+            Rows.AddRange(rows);
+        }
+        offset=skip+playlists.Count;
+        more.IsVisible=playlists.Count==100;
+    }
     protected override Task OnOpen(MediaRow row)=>Actions.Open(this,row.Value);
+    protected override async Task OnMenu(MediaRow row)
+    {
+        if(row.Value is not Playlist playlist||!AppServices.Api.CanDeletePlaylist(playlist)){await OnOpen(row);return;}
+        var action=await Actions.Sheet(this,playlist.Name,"",[("open","打开歌单"),("delete-playlist","删除歌单")],playlist.CoverUrl);
+        if(action=="open")await OnOpen(row);
+        else if(action=="delete-playlist")await Actions.DeletePlaylist(this,playlist,()=>{
+            if(Rows.Remove(row))offset--;
+            return Task.CompletedTask;
+        });
+    }
     private sealed class CollectionsEntry;
     private sealed class LibraryItem : ContentView
     {
@@ -54,7 +79,7 @@ public sealed class LibraryPage : ListPage
                     stack.Add(Ui.ListItem("收藏的歌手与专辑","按歌手或专辑浏览",()=>page.Open(new CatalogPage(CatalogKind.SavedArtists)),"album"));
                     Content=stack;
                 }
-                else{if(Content is not MediaRowView)Content=new MediaRowView(r=>page.Run(()=>page.OnOpen(r)),r=>page.Run(()=>page.OnOpen(r)));Content.BindingContext=row;}
+                else{if(Content is not MediaRowView)Content=new MediaRowView(r=>page.Run(()=>page.OnOpen(r)),r=>page.Run(()=>page.OnMenu(r),false));Content.BindingContext=row;}
             };
         }
     }

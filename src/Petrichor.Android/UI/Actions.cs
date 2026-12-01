@@ -86,7 +86,25 @@ public static partial class Actions
         page.ShowMessage("已"+verb+" "+tracks.Count+" 首歌曲。");
         } finally {removalGate.Release();}
     }
-    private static string IconFor(string key)=>key switch{"play"=>"play","next"=>"next","queue"=>"queue","add"=>"playlist","like"=>"like","download"=>"download","comments"=>"comments","artist"=>"person","album"=>"album","select"=>"select","remove" or "clear"=>"delete","sleep" or "15" or "30" or "60" or "90" or "track"=>"sleep","retry"=>"history","choose"=>"folder","private"=>"storage","follow"=>"lyrics","save"=>"like","0"=>"palette","1"=>"palette","2"=>"dark",_=>key.All(char.IsDigit)?"quality":"chevron"};
+
+    public static async Task DeletePlaylist(BasePage page,Playlist playlist,Func<Task> refresh)
+    {
+        if(!AppServices.Api.CanDeletePlaylist(playlist))return;
+        if(!await removalGate.WaitAsync(0)){page.ShowMessage("正在处理歌单，请稍候。");return;}
+        try
+        {
+            if(!await Dialogs.Confirm("删除歌单？",$"将从你的网易云音乐账号删除「{playlist.Name}」。此操作无法撤销。", "删除",destructive:true,icon:"delete"))return;
+            await page.Run(async()=>{
+                if(!AppServices.Api.CanDeletePlaylist(playlist))throw new InvalidOperationException("当前账号无法删除此歌单。");
+                await AppServices.Api.DeletePlaylistAsync(playlist.Id);
+                await refresh();
+                page.ShowMessage("已删除歌单。");
+            });
+        }
+        finally{removalGate.Release();}
+    }
+
+    private static string IconFor(string key)=>key switch{"play"=>"play","next"=>"next","queue"=>"queue","add"=>"playlist","like"=>"like","download"=>"download","comments"=>"comments","artist"=>"person","album"=>"album","select"=>"select","remove" or "clear" or "delete-playlist"=>"delete","sleep" or "15" or "30" or "60" or "90" or "track"=>"sleep","retry"=>"history","choose"=>"folder","private"=>"storage","follow"=>"lyrics","save"=>"like","0"=>"palette","1"=>"palette","2"=>"dark",_=>key.All(char.IsDigit)?"quality":"chevron"};
     // Material 3 modal bottom sheet with a list of actions. `selected` marks the current choice.
     public static Task<string?> Sheet(BasePage page,string title,string subtitle,IEnumerable<(string Key,string Text)> options,string? cover=null,string? selected=null)
     {
@@ -97,7 +115,7 @@ public static partial class Actions
         int D(double n)=>(int)Math.Round(n*density);
         static int C(string key)=>Ui.Color(key).ToPlatform().ToArgb();
         var medium=OperatingSystem.IsAndroidVersionAtLeast(28)?Android.Graphics.Typeface.Create(Android.Graphics.Typeface.Default,500,false):Android.Graphics.Typeface.Create("sans-serif-medium",Android.Graphics.TypefaceStyle.Normal);
-        var icons=Android.Graphics.Typeface.CreateFromAsset(activity.Assets,"MaterialIconsOutlined-Regular.otf");
+        var icons=Android.Graphics.Typeface.CreateFromAsset(activity.Assets,Ui.IconFontFile(false));
         var layout=new LinearLayout(activity){Orientation=Orientation.Vertical};layout.SetPadding(0,0,0,D(12));
         layout.AddView(new BottomSheetDragHandleView(activity),new LinearLayout.LayoutParams(-1,-2));
         TextView Words(string text,float sp,string color,Android.Graphics.Typeface? face=null){var view=new TextView(activity){Text=text};view.SetTextSize(Android.Util.ComplexUnitType.Sp,sp);view.SetTextColor(new Android.Graphics.Color(C(color)));if(face!=null)view.Typeface=face;return view;}
@@ -119,13 +137,13 @@ public static partial class Actions
         }
         foreach(var item in options)
         {
-            var danger=item.Key=="remove"||item.Key=="clear";var chosen=item.Key==selected;
+            var danger=item.Key is "remove" or "clear" or "delete-playlist";var chosen=item.Key==selected;
             var row=new LinearLayout(activity){Orientation=Orientation.Horizontal};row.SetGravity(GravityFlags.CenterVertical);row.SetPadding(D(24),0,D(24),0);
-            var glyph=new TextView(activity){Text=Ui.Glyphs[IconFor(item.Key)],Typeface=icons,Gravity=GravityFlags.Center};glyph.SetTextSize(Android.Util.ComplexUnitType.Dip,24);glyph.SetTextColor(new Android.Graphics.Color(C(danger?"Error":chosen?"Primary":"OnSurfaceVariant")));
+            var glyph=new TextView(activity){Text=Ui.IconGlyph(IconFor(item.Key)),Typeface=icons,Gravity=GravityFlags.Center};glyph.SetIncludeFontPadding(false);glyph.SetTextSize(Android.Util.ComplexUnitType.Dip,24);glyph.SetTextColor(new Android.Graphics.Color(C(danger?"Error":chosen?"Primary":"OnSurfaceVariant")));
             row.AddView(glyph,new LinearLayout.LayoutParams(D(24),D(24)){RightMargin=D(16)});
             var label=Words(item.Text,16,danger?"Error":chosen?"Primary":"OnSurface",chosen?medium:null);label.SetMaxLines(1);label.Ellipsize=Android.Text.TextUtils.TruncateAt.End;
             row.AddView(label,new LinearLayout.LayoutParams(0,-2,1));
-            if(chosen){var check=new TextView(activity){Text=Ui.Glyphs["check"],Typeface=icons};check.SetTextSize(Android.Util.ComplexUnitType.Dip,24);check.SetTextColor(new Android.Graphics.Color(C("Primary")));row.AddView(check,new LinearLayout.LayoutParams(D(24),D(24)));}
+            if(chosen){var check=new TextView(activity){Text=Ui.IconGlyph("check"),Typeface=icons,Gravity=GravityFlags.Center};check.SetIncludeFontPadding(false);check.SetTextSize(Android.Util.ComplexUnitType.Dip,24);check.SetTextColor(new Android.Graphics.Color(C("Primary")));row.AddView(check,new LinearLayout.LayoutParams(D(24),D(24)));}
             row.Background=new Android.Graphics.Drawables.RippleDrawable(Android.Content.Res.ColorStateList.ValueOf(Ui.Color("OnSurface").WithAlpha(Md.PressedState).ToPlatform()),null,new Android.Graphics.Drawables.ColorDrawable(Android.Graphics.Color.White));
             row.Clickable=true;row.Focusable=true;row.ContentDescription=item.Text;row.Click+=(_,_)=>{completion.TrySetResult(item.Key);dialog.Dismiss();};
             layout.AddView(row,new LinearLayout.LayoutParams(-1,D(56)));

@@ -31,9 +31,11 @@ static class Program
         old.RaiseError();
         Check(p.Error==null && p.IsPlaying,"A released player's late error cannot stop the current song");
         p.OnAudioFocusChange(AudioFocus.LossTransient);
-        Check(!p.IsPlaying && WifiManager.HeldLocks==0,"Temporary focus loss releases the streaming Wi-Fi lock");
+        Check(!p.IsPlaying && WifiManager.HeldLocks==0 && p.KeepsServiceForeground,
+            "Temporary focus loss releases the Wi-Fi lock while retaining the foreground session");
+        p.OnAudioFocusChange(AudioFocus.LossTransient);
         p.OnAudioFocusChange(AudioFocus.Gain);
-        Check(p.IsPlaying && WifiManager.HeldLocks==1,"Focus gain resumes the same player with the network lock");
+        Check(p.IsPlaying && WifiManager.HeldLocks==1,"Focus gain resumes the same player even after repeated transient focus loss");
         p.Pause();
 
         // Simulate an API that returns after cancellation rather than obeying it.
@@ -93,6 +95,7 @@ static class Program
         await p.PlayAsync(Tracks());
         p.Player!.CurrentPosition=62000; p.Notify();
         p.Player.RaiseError();
+        Check(p.IsLoading && p.KeepsServiceForeground,"A recoverable error retains the foreground session while reconnecting");
         await Until(()=>p.IsPlaying&&!p.IsLoading);
         Check(p.Queue.Current.Id==1 && p.Player!.StartPosition==62000,"A transient native network error recovers the same song at its previous position");
         var active=p.Player;
@@ -104,7 +107,7 @@ static class Program
         p.Player!.RaiseError(); p.Pause(); await Task.Delay(700);
         Check(!p.IsPlaying && p.Player==null && WifiManager.HeldLocks==0,"User pause cancels a pending network recovery without restarting audio");
         var calls=0;
-        AppServices.Api.Request=(id,_)=>++calls<3?Task.FromException<StreamInfo>(new HttpRequestException("temporary disconnect")):Task.FromResult(FakeApi.Stream(id));
+        AppServices.Api.Request=(id,_)=>++calls<3?Task.FromException<StreamInfo>(new MusicApiException(503,"temporary disconnect")):Task.FromResult(FakeApi.Stream(id));
         await p.PlayAsync(Tracks());
         Check(calls==3 && p.IsPlaying && p.Queue.Current.Id==1,"Temporary URL lookup failures retry with a bound and preserve the selected song");
         p.Pause(); AppServices.Api.Request=null;
@@ -117,6 +120,63 @@ static class Program
         await Until(()=>p.IsPlaying&&!p.IsLoading);
         Check(p.Queue.Current.Id==1 && p.IsPlaying,"Focus gain restarts a preparation interrupted by transient focus loss");
         p.Pause();
+
+        await p.PlayAsync(Tracks());
+        p.SetUiActive(false);
+        var sampleTime = Environment.TickCount64;
+        p.Player!.CurrentPosition = 72000;
+        p.Player.RaiseInfo(701);
+        p.Player.RaiseInfo(702);
+        p.CheckStreamProgress(sampleTime);
+        p.CheckStreamProgress(sampleTime + PlaybackController.StallTimeoutMs + 1);
+        Check(p.KeepsServiceForeground && p.IsLoading,"A silent background stall starts recovery while retaining the foreground session");
+        await Until(()=>p.IsPlaying&&!p.IsLoading);
+        Check(p.Player!.StartPosition==72000 && p.Queue.Current.Id==1 && !p.IsUiActive,
+            "A silent background stall resumes at the last confirmed playback position");
+        Check(PlaybackDiagnostics.Events.Any(e => e.Name == "buffering.start" && e.Details.Contains("positionMs=72000")) &&
+              PlaybackDiagnostics.Events.Any(e => e.Name == "buffering.end") &&
+              PlaybackDiagnostics.Events.Any(e => e.Name == "recovery.retry" && e.Details.Contains("reason=stall attempt=1 resumeMs=72000")),
+            "Diagnostics distinguish native buffering from watchdog recovery and record the resume position");
+        p.Pause();
+        Check(!p.KeepsServiceForeground,"A deliberate pause releases foreground service eligibility");
+
+        MediaPlayer.AutoPrepare = false;
+        var preparingForSleep = p.PlayAsync(Tracks());
+        p.SetSleepTimer(TimeSpan.FromMinutes(15), finishTrack: true);
+        p.CheckSleepTimer(p.Sleep.Deadline!.Value);
+        Check(p.IsLoading && p.Sleep.WaitingForTrackEnd, "Sleep timer waits for the track even if its audio is still preparing");
+        MediaPlayer.Created.Last().CompletePreparation();
+        MediaPlayer.AutoPrepare = true;
+        await preparingForSleep;
+        p.Player!.CurrentPosition = p.Player.Duration;
+        p.Player.End();
+        Check(!p.IsPlaybackRequested && !p.Sleep.IsActive && p.Queue.Current.Id == 1 &&
+              PlaybackDiagnostics.Events.Any(e => e.Name == "pause" && e.Details.Contains("reason=sleep_track_end")),
+            "Track-end sleep stops without advancing and records the expected pause reason");
+        await p.PlayAsync(Tracks());
+        p.SetSleepTimer(TimeSpan.FromMinutes(15));
+        p.CheckSleepTimer(p.Sleep.Deadline!.Value);
+        Check(!p.IsPlaying && !p.Sleep.IsActive &&
+              PlaybackDiagnostics.Events.Any(e => e.Name == "pause" && e.Details.Contains("reason=sleep_timer")),
+            "Immediate sleep pauses at the deadline and records a distinct pause reason");
+
+        const string document = "content://test.documents/tree/music/document/music%2Ftrack.flac";
+        var downloaded = new Track { Id = 90, LocalFilePath = document };
+        AppServices.Api.Request = (_, _) => throw new Exception("A stored document should play without a stream request.");
+        await p.PlayAsync([downloaded]);
+        Check(p.IsPlaying && p.Player?.UsedDocumentSource == true && p.Player.Source == document && WifiManager.HeldLocks == 0,
+            "A downloaded Android document plays directly from its URI without a network stream or file copy");
+        p.Pause();
+        MediaPlayer.RejectSource = source => source == document;
+        try { await p.PlayAsync([downloaded]); throw new Exception("An unreadable document was accepted."); }
+        catch (IOException error)
+        {
+            Check(error.Message.Contains("重新授权") && !p.IsPlaying && WifiManager.HeldLocks == 0,
+                "An inaccessible download reports its folder permission without falling back to the network");
+        }
+        finally { AppServices.Api.Request = null; MediaPlayer.RejectSource = null; }
+
+        await AudioCacheTests.Run(p, Check);
         await DiagnosticLogTests.Run(Check);
         Console.WriteLine("All "+checks+" playback lifecycle checks passed.");
     }

@@ -36,11 +36,12 @@ namespace Petrichor.Core
         private async Task<JObject> RequestAsync(string endpoint,Dictionary<string,object> data,CancellationToken ct,params int[] allowed)
         {
             if (Cache != null && Cacheable(endpoint)) {
-                var partition = CurrentUser == null ? "guest" : CurrentUser.Id.ToString();
+                var accountId = CurrentUser?.Id ?? 0;
+                var partition = accountId == 0 ? "guest" : accountId.ToString();
                 var key = "v1/" + partition + "/" + endpoint + "/" + JsonConvert.SerializeObject(data);
                 var cached=await Cache.GetAsync(key, TimeSpan.FromMinutes(endpoint.Contains("comment") ? 1 : 5),
-                    () => RequestInternalAsync(endpoint, new Dictionary<string, object>(data), CancellationToken.None, false, allowed), ct).ConfigureAwait(false);
-                if(partition!=(CurrentUser==null?"guest":CurrentUser.Id.ToString()))throw new OperationCanceledException();
+                    () => RequestInternalAsync(endpoint, new Dictionary<string, object>(data), CancellationToken.None, false, allowed, accountId), ct).ConfigureAwait(false);
+                if(accountId!=(CurrentUser?.Id??0))throw new OperationCanceledException();
                 return cached;
             }
             var result = await RequestInternalAsync(endpoint, data, ct, false, allowed).ConfigureAwait(false);
@@ -63,21 +64,27 @@ namespace Petrichor.Core
         private async Task<JObject> RequestEapiAsync(string endpoint,Dictionary<string,object> data,CancellationToken ct)
         {
             if(Cache!=null&&endpoint=="v2/resource/comments") {
-                var partition=CurrentUser==null?"guest":CurrentUser.Id.ToString();
+                var accountId=CurrentUser?.Id??0;
+                var partition=accountId==0?"guest":accountId.ToString();
                 var key="v1/"+partition+"/eapi/"+endpoint+"/"+JsonConvert.SerializeObject(data);
-                var cached=await Cache.GetAsync(key,TimeSpan.FromMinutes(1),()=>RequestInternalAsync(endpoint,new Dictionary<string,object>(data),CancellationToken.None,true,new int[0]),ct).ConfigureAwait(false);
-                if(partition!=(CurrentUser==null?"guest":CurrentUser.Id.ToString()))throw new OperationCanceledException();
+                var cached=await Cache.GetAsync(key,TimeSpan.FromMinutes(1),()=>RequestInternalAsync(endpoint,new Dictionary<string,object>(data),CancellationToken.None,true,new int[0],accountId),ct).ConfigureAwait(false);
+                if(accountId!=(CurrentUser?.Id??0))throw new OperationCanceledException();
                 return cached;
             }
             var result=await RequestInternalAsync(endpoint,data,ct,true,new int[0]).ConfigureAwait(false);
             if(Cache!=null&&endpoint.StartsWith("resource/comments/"))await Cache.ClearAsync().ConfigureAwait(false);
             return result;
         }
-        private async Task<JObject> RequestInternalAsync(string endpoint, Dictionary<string, object> data, CancellationToken ct, bool eapi, int[] allowed)
+        private Task<JObject> RequestLoginAsync(string endpoint, Dictionary<string, object> data, CancellationToken ct) =>
+            RequestInternalAsync(endpoint, data, ct, false, new int[0], loginAttempt: true);
+
+        private async Task<JObject> RequestInternalAsync(string endpoint, Dictionary<string, object> data, CancellationToken ct, bool eapi, int[] allowed, long? expectedAccountId = null, bool loginAttempt = false)
         {
             if (disposed) throw new ObjectDisposedException(nameof(NeteaseClient));
             await gate.WaitAsync(ct).ConfigureAwait(false);
             try {
+                if (expectedAccountId.HasValue && (CurrentUser?.Id ?? 0) != expectedAccountId)
+                    throw new MusicApiException(403, "当前登录账号已变更，请重试");
                 var csrf = cookies.GetCookies(Origin)["__csrf"]?.Value ?? "";
                 data["csrf_token"] = csrf;
                 if(eapi){var header=Data("os","pc","appver","2.10.13","__csrf",csrf);foreach(Cookie item in cookies.GetCookies(Origin))header[item.Name]=item.Value;data["header"]=header;data["e_r"]=false;}
@@ -97,6 +104,11 @@ namespace Petrichor.Core
                         catch (JsonException) { throw new MusicApiException(502, "网易云返回了无法解析的数据"); }
                         var code = (int?)json["code"] ?? 0;
                         if (code != 200 && !allowed.Contains(code)) {
+                            if (loginAttempt) {
+                                var message = (string)json["msg"];
+                                if (string.IsNullOrWhiteSpace(message)) message = (string)json["message"];
+                                throw new MusicApiException(code, string.IsNullOrWhiteSpace(message) ? "网易云未能完成登录请求" : message, loginAttempt: true);
+                            }
                             if (code == 301 || code == 302 || code == 401) { CurrentUser = null; cookies = new CookieContainer();lastSavedCookie=""; await store.ClearAsync().ConfigureAwait(false); }
                             throw new MusicApiException(code, code == 301 || code == 302 || code == 401 ? "登录已失效，请重新登录" : ((string)(json["msg"] ?? json["message"]) ?? "网易云未能完成请求"));
                         }
@@ -181,7 +193,11 @@ namespace Petrichor.Core
             return new SearchPage<Playlist> { Items = (r?["playlists"] ?? new JArray()).Select(Playlist.From).ToList(), Total = (int?)r?["playlistCount"] ?? 0, Limit = limit, Offset = offset };
         }
         public async Task<Playlist> GetPlaylistAsync(long id, CancellationToken ct = default(CancellationToken)) {
-            var j = await RequestAsync("v6/playlist/detail", Data("id", ValidId(id), "n", 1000, "s", 0), ct).ConfigureAwait(false);
+            var j = await RequestAsync("v6/playlist/detail", PlaylistDetailData(id, 1000), ct).ConfigureAwait(false);
+            return ReadPlaylist(j);
+        }
+        private static Dictionary<string, object> PlaylistDetailData(long id, int trackLimit) => Data("id", ValidId(id), "n", trackLimit, "s", 0);
+        private static Playlist ReadPlaylist(JObject j) {
             if (j["playlist"] == null || j["playlist"].Type == JTokenType.Null) throw new MusicApiException(404, "歌单不存在"); return Playlist.From(j["playlist"]);
         }
         public async Task<List<Track>> GetPlaylistTracksAsync(Playlist playlist, int limit = 30, int offset = 0, CancellationToken ct = default(CancellationToken)) {

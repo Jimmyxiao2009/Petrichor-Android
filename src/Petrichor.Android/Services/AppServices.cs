@@ -5,8 +5,14 @@ namespace Petrichor.Mobile.Services;
 
 public static class AppServices
 {
-    public static NeteaseClient Api { get; } = new(new PlatformCrypto(), new SecureSession()){Cache=new ResponseCache(new PageCacheStore())};
+    public static NeteaseClient Api { get; } = new(new PlatformCrypto(), new SecureSession())
+    {
+        Cache = new ResponseCache(new PageCacheStore(), () => Connectivity.Current.NetworkAccess != NetworkAccess.None)
+    };
     public static OfflineLibrary Offline { get; } = new();
+    internal static AudioCache Audio { get; } = new(Path.Combine(FileSystem.CacheDirectory, "audio"), new HttpClient(),
+        () => Connectivity.Current.NetworkAccess == NetworkAccess.Internet &&
+            Connectivity.Current.ConnectionProfiles.Contains(ConnectionProfile.WiFi));
     public static PlaybackController Playback { get; } = new();
     public static DateTimeOffset SmsAvailableAt { get; set; }
     public static event Action? AccountChanged;
@@ -26,19 +32,17 @@ public static class AppServices
             UserProfile? profile=null;
             try{var json=await SecureStorage.Default.GetAsync("netease.profile.v1");if(json!=null)profile=JsonConvert.DeserializeObject<UserProfile>(json);}catch(Exception e)when(e is JsonException or System.Security.Cryptography.CryptographicException){}
             var hasCookie=await Api.RestoreLocalSessionAsync(profile);
-            _=WarmAsync(hasCookie);
+            if (hasCookie) _ = VerifySessionAsync();
         });
     }
-    private static async Task WarmAsync(bool verifySession)
+    private static async Task VerifySessionAsync()
     {
-        // Let the first visible page request its data before low-priority prefetch.
+        // Give cached pages and user-initiated requests the first opportunity to load.
         await Task.Delay(1500);
-        if(verifySession){try{await Api.GetCurrentUserAsync();NotifyAccount();}catch(MusicApiException e){if(e.RequiresLogin)NotifyAccount();}}
-        async Task Try(Func<Task> fetch){try{await fetch();}catch(Exception e)when(e is MusicApiException or HttpRequestException or OperationCanceledException){}}
-        await Try(()=>Api.GetHotRadiosAsync(30));
-        await Try(()=>Api.GetChartsAsync());
-        await Try(()=>Api.GetPlaylistsAsync("全部",30));
-        if(Api.IsLoggedIn){await Try(()=>Api.GetMyPlaylistsAsync(100));await Try(()=>Api.GetDailySongsAsync());}
+        if (Connectivity.Current.NetworkAccess == NetworkAccess.None) return;
+        try { await Api.GetCurrentUserAsync(); NotifyAccount(); }
+        catch (MusicApiException error) when (error.RequiresLogin) { NotifyAccount(); }
+        catch (Exception error) when (error is MusicApiException or HttpRequestException or OperationCanceledException) { }
     }
 }
 internal sealed class SecureSession : ISessionStore

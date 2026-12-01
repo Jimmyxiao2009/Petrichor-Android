@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_surface" android:clipToOutline="true">
+    <ImageView android:id="@+id/widget_backdrop" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" android:alpha="0.36" android:visibility="gone" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:padding="10dp">
+        <ImageView android:id="@+id/widget_artwork" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:src="@drawable/widget_artwork_fallback" android:background="@drawable/widget_album_placeholder" android:importantForAccessibility="no" android:scaleType="centerCrop" android:clipToOutline="true" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="vertical" android:gravity="center_vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:includeFontPadding="false" android:text="Petrichor" android:textSize="16sp" android:textColor="@color/widget_on_surface" android:fontFamily="sans-serif-medium" />
+                <TextView android:id="@+id/widget_artist" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:includeFontPadding="false" android:text="选择歌曲开始播放" android:textSize="12sp" android:textColor="@color/widget_muted" />
+                <ProgressBar style="?android:attr/progressBarStyleHorizontal" android:id="@+id/widget_progress" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="4dp" android:indeterminate="false" android:max="100" android:progress="0" android:progressTint="@color/widget_primary" android:progressBackgroundTint="@color/widget_accent" android:contentDescription="播放进度" android:visibility="invisible" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center" android:layout_marginTop="6dp">
+                <ImageView android:id="@+id/widget_previous" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:src="@drawable/widget_icon_previous" android:background="@drawable/widget_accent" android:contentDescription="上一首" android:scaleType="center" />
+                <ImageView android:id="@+id/widget_toggle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:src="@drawable/widget_icon_play" android:background="@drawable/widget_play" android:contentDescription="播放" android:scaleType="center" android:layout_marginStart="6dp" />
+                <ImageView android:id="@+id/widget_next" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:src="@drawable/widget_icon_next" android:background="@drawable/widget_accent" android:contentDescription="下一首" android:scaleType="center" android:layout_marginStart="6dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

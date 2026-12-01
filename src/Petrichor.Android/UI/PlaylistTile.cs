@@ -5,7 +5,7 @@ namespace Petrichor.Mobile.UI;
 // CollectionView header whenever another page of playlists arrived.
 public sealed class PlaylistTile : ContentView
 {
-    private readonly Image art=new();
+    private readonly Image art=Ui.Artwork();
     private readonly Label title=Ui.Text("",TypeRole.TitleSmall),subtitle=Ui.Line("",TypeRole.BodySmall,"OnSurfaceVariant");
     private readonly Label playCount=Ui.Line("",TypeRole.LabelSmall);
     private readonly Border badge;
@@ -15,7 +15,7 @@ public sealed class PlaylistTile : ContentView
         var row=new HorizontalStackLayout{Spacing=2,InputTransparent=true};var icon=Ui.Glyph("headphones",12,"InverseOnSurface");row.Add(icon);playCount.SetDynamicResource(Label.TextColorProperty,"InverseOnSurface");row.Add(playCount);
         // Play counts sit on a small scrim chip so they stay legible on any artwork.
         badge=Ui.Card(row,"InverseSurface",Md.ShapeSmall,new Thickness(6,2));badge.Opacity=.86;badge.HorizontalOptions=LayoutOptions.End;badge.VerticalOptions=LayoutOptions.End;badge.Margin=new Thickness(0,0,6,6);badge.InputTransparent=true;
-        var artwork=new Grid{InputTransparent=true};artwork.Add(Ui.Artwork(art,Md.ShapeLarge));artwork.Add(badge);
+        var artwork=new Grid{InputTransparent=true};artwork.Add(art);artwork.Add(badge);
         var content=new VerticalStackLayout{Spacing=0,InputTransparent=true};content.Add(artwork);content.Add(title);content.Add(subtitle);
         var frame=new ContentView{Content=content,Padding=new Thickness(0,0,0,4)};Content=frame;
         Pressable.Attach(frame,async()=>{if(BindingContext is MediaRow row)await open(row);},radius:Md.ShapeLarge);

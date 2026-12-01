@@ -46,7 +46,7 @@ namespace Petrichor.Core
         public async Task SendLoginCodeAsync(string phone, string countryCode = "86", CancellationToken ct = default(CancellationToken))
         {
             var number = ValidatePhone(phone, countryCode);
-            var j = await RequestAsync("sms/captcha/sent", Data("cellphone", number, "ctcode", countryCode,
+            var j = await RequestLoginAsync("sms/captcha/sent", Data("cellphone", number, "ctcode", countryCode,
                 "secrete", "music_middleuser_pclogin"), ct).ConfigureAwait(false);
             if (j["data"]?.Type == JTokenType.Boolean && !(bool)j["data"])
                 throw new MusicApiException(502, "验证码未发送，请稍后重试");
@@ -56,7 +56,7 @@ namespace Petrichor.Core
         {
             var number = ValidatePhone(phone, countryCode);
             if (!Regex.IsMatch(code ?? "", @"^[0-9]{4,8}$")) throw new ArgumentException("请输入短信中的验证码", nameof(code));
-            await RequestAsync("w/login/cellphone", Data("phone", number, "countrycode", countryCode,
+            await RequestLoginAsync("w/login/cellphone", Data("phone", number, "countrycode", countryCode,
                 "captcha", code, "type", "1", "https", "true", "remember", "true"), ct).ConfigureAwait(false);
             return await VerifyLoginSessionAsync(ct).ConfigureAwait(false);
         }
@@ -79,7 +79,7 @@ namespace Petrichor.Core
             var data = email
                 ? Data("username", value, "password", digest, "type", "0", "https", "true", "rememberLogin", "true")
                 : Data("phone", value, "countrycode", countryCode, "password", digest, "type", "1", "https", "true", "remember", "true");
-            await RequestAsync(email ? "w/login" : "w/login/cellphone", data, ct).ConfigureAwait(false);
+            await RequestLoginAsync(email ? "w/login" : "w/login/cellphone", data, ct).ConfigureAwait(false);
             return await VerifyLoginSessionAsync(ct).ConfigureAwait(false);
         }
 
@@ -107,6 +107,26 @@ namespace Petrichor.Core
         {
             RequireLogin();
             await RequestAsync("playlist/" + (subscribed ? "subscribe" : "unsubscribe"), Data("id", ValidId(id)), ct).ConfigureAwait(false);
+        }
+
+        public bool CanDeletePlaylist(Playlist playlist) => playlist != null && playlist.Id > 0 &&
+            playlist.SpecialType != 5 && CurrentUser is UserProfile account && playlist.Creator?.Id == account.Id;
+
+        public async Task DeletePlaylistAsync(long id, CancellationToken ct = default(CancellationToken))
+        {
+            var account = CurrentUser ?? throw new MusicApiException(301, "请先登录网易云音乐");
+            // Recheck ownership against the server before making a destructive request.
+            var detail = await RequestInternalAsync("v6/playlist/detail", PlaylistDetailData(id, 0), ct,
+                false, Array.Empty<int>(), account.Id).ConfigureAwait(false);
+            var playlist = ReadPlaylist(detail);
+            if (playlist.Id != id || playlist.Creator?.Id != account.Id)
+                throw new MusicApiException(403, "只能删除自己创建的歌单");
+            if (playlist.SpecialType == 5)
+                throw new MusicApiException(403, "不能删除「我喜欢的音乐」歌单");
+
+            await RequestInternalAsync("playlist/remove", Data("ids", JsonConvert.SerializeObject(new[] { id })), ct,
+                false, Array.Empty<int>(), account.Id).ConfigureAwait(false);
+            if (Cache != null) await Cache.ClearAsync().ConfigureAwait(false);
         }
     }
 }

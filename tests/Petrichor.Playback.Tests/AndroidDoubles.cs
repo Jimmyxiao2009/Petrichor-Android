@@ -28,7 +28,14 @@ namespace Android.OS {
         }
     }
 }
-namespace Android.Net { public enum WifiMode { FullHighPerf } }
+namespace Android.Net {
+    public enum WifiMode { FullHighPerf }
+    public sealed class Uri(string value) : IDisposable {
+        public static Uri Parse(string value) => new(value);
+        public override string ToString() => value;
+        public void Dispose() { }
+    }
+}
 namespace Android.Net.Wifi {
     public class WifiManager {
         public static int HeldLocks;
@@ -70,6 +77,7 @@ namespace Android.Media {
     }
     public class MediaMetadataRetriever : IDisposable {
         public void SetDataSource(string source) { }
+        public void SetDataSource(Android.Content.Context context, Android.Net.Uri source) { }
         public string? ExtractMetadata(MetadataKey key) => null;
         public void Dispose() { }
     }
@@ -78,10 +86,15 @@ namespace Android.Media {
         public int What => 1;
         public int Extra { get; set; } = -1004;
     }
+    public class MediaInfoEventArgs(int what) : EventArgs {
+        public int What { get; } = what;
+        public int Extra => 0;
+    }
     public class MediaPlayer : IDisposable {
         public static List<MediaPlayer> Created { get; } = [];
         public static bool AutoPrepare = true;
         public static int NativeDuration = 240000;
+        public static Func<string, bool>? RejectSource;
         public MediaPlayer() { Duration=NativeDuration; Created.Add(this); }
         public bool IsPlaying { get; private set; }
         public bool Released { get; private set; }
@@ -89,11 +102,23 @@ namespace Android.Media {
         public int Duration { get; set; }
         public int Starts { get; private set; }
         public int StartPosition { get; private set; }
+        public string? Source { get; private set; }
+        public bool UsedDocumentSource { get; private set; }
         public event EventHandler? Prepared, SeekComplete, Completion;
         public event EventHandler<MediaErrorEventArgs>? Error;
+        public event EventHandler<MediaInfoEventArgs>? Info;
         public void SetAudioAttributes(AudioAttributes attributes) { }
         public void SetWakeMode(Android.Content.Context context, Android.OS.WakeLockFlags flags) { }
-        public Task SetDataSourceAsync(string source) => Task.CompletedTask;
+        public Task SetDataSourceAsync(string source)
+        {
+            Source = source;
+            return RejectSource?.Invoke(source) == true ? Task.FromException(new Java.IO.IOException()) : Task.CompletedTask;
+        }
+        public Task SetDataSourceAsync(Android.Content.Context context, Android.Net.Uri source)
+        {
+            UsedDocumentSource = true;
+            return SetDataSourceAsync(source.ToString());
+        }
         public void PrepareAsync() { if(AutoPrepare) CompletePreparation(); }
         public void CompletePreparation() => Prepared?.Invoke(this,EventArgs.Empty);
         public void SeekTo(int position) { CurrentPosition=position; SeekComplete?.Invoke(this,EventArgs.Empty); }
@@ -106,23 +131,32 @@ namespace Android.Media {
         // A native callback may already be queued when Release is called.
         public void End() { IsPlaying=false; Completion?.Invoke(this,EventArgs.Empty); }
         public void RaiseError(int extra = -1004) => Error?.Invoke(this,new() { Extra = extra });
+        public void RaiseInfo(int what) => Info?.Invoke(this, new(what));
     }
 }
 namespace Petrichor.Mobile.Services {
     using Petrichor.Core;
     public static class MainThread { public static void BeginInvokeOnMainThread(Action action) => action(); }
     public static class Preferences { public static int Get(string key,int fallback) => fallback; }
-    public static class PlaybackDiagnostics { public static bool Enabled => false; public static bool PowerSaveMode => false; public static void Initialize() { } public static void Write(string name,string details="") { } }
+    public static class PlaybackDiagnostics {
+        public static System.Collections.Concurrent.ConcurrentQueue<(string Name, string Details)> Events { get; } = new();
+        public static bool Enabled => true;
+        public static bool PowerSaveMode => false;
+        public static void Initialize() { }
+        public static void Write(string name, string details = "") => Events.Enqueue((name, details));
+    }
     public static class PlaybackService { public static void Start() { } public static void Refresh() { } }
     public static class AppServices {
         public static FakeApi Api { get; } = new();
         public static FakeOffline Offline { get; } = new();
+        internal static AudioCache Audio { get; set; } = new(Path.GetTempPath(), new HttpClient(), () => false);
     }
     public class FakeApi {
+        public UserProfile? CurrentUser { get; set; }
         public Func<long,CancellationToken,Task<StreamInfo>>? Request { get; set; }
         public Task<StreamInfo> GetStreamAsync(long id,AudioQuality quality,CancellationToken token) =>
             Request?.Invoke(id,token) ?? Task.FromResult(Stream(id));
-        public static StreamInfo Stream(long id) => new() { TrackId=id, Url=new Uri("https://example.invalid/"+id), Format="flac" };
+        public static StreamInfo Stream(long id) => new() { TrackId=id, RequestedQuality=AudioQuality.High, Url=new Uri("https://example.invalid/"+id), Format="flac" };
     }
     public class FakeOffline {
         public string? FindAudio(Track track) => track.LocalFilePath;

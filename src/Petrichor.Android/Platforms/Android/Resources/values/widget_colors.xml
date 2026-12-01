@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">@color/pt_light_surface_container_high</color>
+    <color name="widget_on_surface">@color/pt_light_on_surface</color>
+    <color name="widget_muted">@color/pt_light_on_surface_variant</color>
+    <color name="widget_primary">@color/pt_light_primary</color>
+    <color name="widget_on_primary">@color/pt_light_on_primary</color>
+    <color name="widget_accent">@color/pt_light_secondary_container</color>
+    <color name="widget_on_accent">@color/pt_light_on_secondary_container</color>
+</resources>

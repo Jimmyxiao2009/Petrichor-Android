@@ -44,6 +44,34 @@ internal static class PasswordLoginTests
         fake.Bodies.Enqueue("{\"code\":200,\"profile\":{\"userId\":43,\"nickname\":\"邮箱用户\"}}");
         await client.LoginWithPasswordAsync(" user@163.com ", password, "invalid-unused-country");
         check(client.CurrentUser.Id == 43 && (string)fake.Payloads[fake.Payloads.Count - 2]["username"] == "user@163.com", "Email login trims account and does not require phone country code");
+
+        var existingSession = await store.LoadAsync();
+        var credentialRequests = new Func<Task>[]
+        {
+            () => client.SendLoginCodeAsync("13800138000"),
+            () => client.LoginWithCodeAsync("13800138000", "123456"),
+            () => client.LoginWithPasswordAsync("13800138000", password)
+        };
+        foreach (var request in credentialRequests)
+        {
+            var count = fake.Payloads.Count;
+            fake.Bodies.Enqueue("{\"code\":301,\"msg\":\"\",\"message\":\"当前环境不安全\"}");
+            try { await request(); throw new Exception("Rejected credential request reported success"); }
+            catch (MusicApiException e)
+            {
+                check(e.Code == 301 && e.Message == "当前环境不安全" && e.RequiresLoginVerification && !e.RequiresLogin &&
+                    client.CurrentUser?.Id == 43 && await store.LoadAsync() == existingSession && fake.Payloads.Count == count + 1,
+                    "Credential verification failures preserve the provider message and existing session without retry");
+            }
+        }
+
+        fake.Bodies.Enqueue("{\"code\":401,\"message\":\"密码错误\"}");
+        try { await client.LoginWithPasswordAsync("13800138000", password); throw new Exception("Rejected password reported success"); }
+        catch (MusicApiException e)
+        {
+            check(!e.RequiresLoginVerification && !e.RequiresLogin && e.Message == "密码错误",
+                "Ordinary credential rejection is surfaced without labeling it a security challenge");
+        }
         await client.LogoutAsync();
 
         fake.Bodies.Enqueue("{\"code\":200}");

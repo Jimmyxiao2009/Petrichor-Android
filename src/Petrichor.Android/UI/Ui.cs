@@ -2,35 +2,7 @@ using Petrichor.Core;
 using Petrichor.Mobile.Pages;
 using Petrichor.Mobile.Services;
 using Microsoft.Maui.Controls.Shapes;
-using AView=Android.Views.View;
 namespace Petrichor.Mobile.UI;
-
-// The rounded placeholder and the artwork are one shape: a framework
-// GradientDrawable paints the tonal fill, and ClipToOutline clips the image
-// to that same background outline. Both corners and mask come from platform
-// classes, so no square grey layer can sit behind the corners and no managed
-// Java callback is involved while the trimmed Release build draws frames.
-internal static class RoundedCover
-{
-    public static void Attach(View view,double radiusDp)
-    {
-        view.HandlerChanged+=(_,_)=>Apply(view,radiusDp);
-    }
-    private static void Apply(View view,double radiusDp)
-    {
-        if(view.Handler?.PlatformView is not AView native)return;
-        try
-        {
-            var shape=new Android.Graphics.Drawables.GradientDrawable();
-            shape.SetShape(Android.Graphics.Drawables.ShapeType.Rectangle);
-            shape.SetCornerRadius((float)(radiusDp*native.Resources!.DisplayMetrics!.Density));
-            shape.SetColor(Microsoft.Maui.Platform.ColorExtensions.ToPlatform(Ui.Color("SurfaceContainerHighest")).ToArgb());
-            native.Background=shape;
-            native.ClipToOutline=true;
-        }
-        catch(Exception){ }
-    }
-}
 
 public static class Ui
 {
@@ -48,18 +20,21 @@ public static class Ui
         }
         return message;
     }
-    public static readonly Dictionary<string,string> Glyphs = new() {
-        ["home"]="\ue88a",["up"]="\ue316",["down"]="\ue313",["play"]="\ue037",["pause"]="\ue034",["next"]="\ue044",["previous"]="\ue045",["more"]="\ue5d4",
-        ["back"]="\ue5c4",["search"]="\ue8b6",["explore"]="\ue87a",["library"]="\ue030",["podcasts"]="\uf048",
-        ["person"]="\ue7fd",["settings"]="\ue8b8",["add"]="\ue145",["check"]="\ue5ca",["close"]="\ue5cd",["visible"]="\ue8f4",["hidden"]="\ue8f5",
-        ["like"]="\ue87e",["liked"]="\ue87d",["download"]="\uf090",["history"]="\ue889",["today"]="\ue916",
+    internal static string IconFont(bool filled)=>filled?"IconsFilled":"Icons";
+    internal static string IconFontFile(bool filled)=>filled?"MaterialSymbolsFilled.ttf":"MaterialSymbolsOutlined.ttf";
+    internal static string IconGlyph(string name)=>Glyphs.GetValueOrDefault(name,Glyphs["headphones"]);
+    private static readonly Dictionary<string,string> Glyphs = new() {
+        ["home"]="\ue9b2",["up"]="\ue316",["down"]="\ue313",["play"]="\ue037",["pause"]="\ue034",["next"]="\ue044",["previous"]="\ue045",["more"]="\ue5d4",
+        ["back"]="\ue5c4",["search"]="\uef7a",["explore"]="\ue87a",["library"]="\ue030",["podcasts"]="\uf048",
+        ["person"]="\uf0d3",["settings"]="\ue8b8",["add"]="\ue145",["check"]="\ue668",["close"]="\ue5cd",["visible"]="\ue8f4",["hidden"]="\ue8f5",
+        ["like"]="\ue87e",["download"]="\uf090",["history"]="\ue8b3",["today"]="\ue916",
         ["radio"]="\ue03e",["chart"]="\ue26b",["queue"]="\ue03d",["shuffle"]="\ue043",["repeat"]="\ue040",
-        ["repeatone"]="\ue041",["lyrics"]="\uec0b",["comments"]="\ue0b9",["album"]="\ue019",["sleep"]="\uef44",
-        ["folder"]="\ue2c7",["cloud"]="\ue2c1",["delete"]="\ue872",["logout"]="\ue9ba",["info"]="\ue88e",
-        ["chevron"]="\ue5cc",["headphones"]="\ue310",["lock"]="\ue897",["edit"]="\ue3c9",["reply"]="\ue15e",
-        ["thumb"]="\ue8dc",["wifi"]="\ue63e",["dark"]="\ue51c",["playlist"]="\ue03b",["share"]="\ue80d",["login"]="\uea77",["equalizer"]="\ue1b8",
-        ["account"]="\ue853",["palette"]="\ue40a",["storage"]="\ue1db",["searchoff"]="\uea76",["offline"]="\ue648",["send"]="\ue163",
-        ["forward"]="\ue5c8",["sort"]="\ue164",["music"]="\ue405",["error"]="\ue001",["select"]="\ue162",["quality"]="\ue024",
+        ["repeatone"]="\ue041",["lyrics"]="\uec0b",["comments"]="\ue0cb",["album"]="\ue019",["sleep"]="\uf159",
+        ["folder"]="\ue2c7",["cloud"]="\uf15c",["delete"]="\ue92e",["logout"]="\ue9ba",["info"]="\ue88e",
+        ["chevron"]="\ue5cc",["headphones"]="\uf01f",["lock"]="\ue899",["edit"]="\uf097",["reply"]="\ue15e",
+        ["thumb"]="\uf577",["wifi"]="\ue63e",["dark"]="\ue51c",["playlist"]="\ue03b",["share"]="\ue80d",["login"]="\uea77",["equalizer"]="\ue1b8",
+        ["account"]="\uf20b",["palette"]="\ue40a",["storage"]="\ue1db",["searchoff"]="\uea76",["offline"]="\ue648",["send"]="\ue163",
+        ["forward"]="\ue5c8",["sort"]="\ue164",["music"]="\ue405",["error"]="\uf8b6",["select"]="\ue162",["quality"]="\ue024",
         ["subscriptions"]="\ue064",["notes"]="\ue26c",["playlistplay"]="\ue05f",["clear"]="\ue0b8"
     };
     public static Color Color(string key) => (Color)Application.Current!.Resources[key];
@@ -71,11 +46,11 @@ public static class Ui
     public static Label Glyph(string name,double size=24,string color="OnSurface",bool filled=false)
     {
         // Icons keep their dp size; they must not grow with the user's text scale.
-        var label=new Label{Text=Glyphs.GetValueOrDefault(name,Glyphs["headphones"]),FontFamily=filled?"IconsFilled":"Icons",FontSize=size,FontAutoScalingEnabled=false,
+        var label=new Label{Text=IconGlyph(name),FontFamily=IconFont(filled),FontSize=size,FontAutoScalingEnabled=false,
             HorizontalTextAlignment=TextAlignment.Center,VerticalTextAlignment=TextAlignment.Center,HorizontalOptions=LayoutOptions.Center,VerticalOptions=LayoutOptions.Center,InputTransparent=true};
         label.SetDynamicResource(Label.TextColorProperty,color);return label;
     }
-    public static FontImageSource IconSource(string name,double size=18,bool filled=false)=>new(){FontFamily=filled?"IconsFilled":"Icons",Glyph=Glyphs.GetValueOrDefault(name,Glyphs["headphones"]),Size=size};
+    public static FontImageSource IconSource(string name,double size=18,bool filled=false)=>new(){FontFamily=IconFont(filled),Glyph=IconGlyph(name),Size=size,FontAutoScalingEnabled=false};
 
     // Material 3 common buttons: 40dp tall inside a 48dp touch target, full corner, Label Large text.
     public static Button Button(string text,Func<Task> action,string kind="filled",string? icon=null)
@@ -132,23 +107,26 @@ public static class Ui
         }
         return ImageSource.FromFile(url);
     }
-    // Fixed-size artwork. The native rounded background doubles as the tonal
-    // placeholder; it is painted by Android rather than MAUI so the fill and the
-    // clip share one rounded outline.
-    public static Image Cover(string? url,double size=56,double radius=Md.ShapeSmall)
+    public static Image Cover(string? url,double size=56,double radius=Md.ShapeSmall) => FixedArtwork(url, size, radius, false);
+    public static Image Avatar(string? url,double size=40) => FixedArtwork(url, size, 0, true);
+
+    private static Image FixedArtwork(string? url, double size, double radius, bool circular) => new ArtworkImage(radius, circular)
     {
-        var image=new Image{Aspect=Aspect.AspectFill,WidthRequest=size,HeightRequest=size,Source=string.IsNullOrWhiteSpace(url)?null:Art(url,(int)Math.Max(200,size*3)),InputTransparent=true};
-        RoundedCover.Attach(image,radius);return image;
-    }
-    public static Image Avatar(string? url,double size=40)=>Cover(url,size,size/2);
-    // Square artwork that fills its column; the Border clips to the shape at any width.
-    public static Border Artwork(Image image,double radius=Md.ShapeLarge)
+        WidthRequest = size,
+        HeightRequest = size,
+        Source = string.IsNullOrWhiteSpace(url) ? null : Art(url, (int)Math.Max(200, size * 3))
+    };
+
+    internal static Image Artwork(ImageSource? source = null, double radius = Md.ShapeLarge, bool square = true)
     {
-        image.Aspect=Aspect.AspectFill;image.WidthRequest=-1;image.HeightRequest=-1;image.Clip=null;image.InputTransparent=true;
-        var frame=new Border{Content=image,StrokeThickness=0,Padding=0,StrokeShape=new RoundRectangle{CornerRadius=radius},InputTransparent=true};
-        frame.SetDynamicResource(VisualElement.BackgroundColorProperty,"SurfaceContainerHighest");
-        frame.SizeChanged+=(_,_)=>{if(frame.Width>0&&Math.Abs(frame.HeightRequest-frame.Width)>.5)frame.HeightRequest=frame.Width;};
-        return frame;
+        var image = new ArtworkImage(radius, circular: false) { Source = source };
+        if (square)
+            image.SizeChanged += (_, _) =>
+            {
+                if (image.Width > 0 && Math.Abs(image.HeightRequest - image.Width) > .5)
+                    image.HeightRequest = image.Width;
+            };
+        return image;
     }
     // Material 3 list item: 56dp one-line / 72dp two-line, leading icon, image or avatar, trailing element.
     public static Grid ListItem(string title,string? supporting,Func<Task>? action,string? icon=null,string? cover=null,View? trailing=null,string? trailingIcon="chevron",bool avatar=false,string iconColor="OnSurfaceVariant")

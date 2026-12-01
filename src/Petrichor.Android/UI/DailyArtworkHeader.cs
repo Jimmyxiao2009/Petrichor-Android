@@ -5,7 +5,7 @@ namespace Petrichor.Mobile.UI;
 // Hero header for the daily mix: the first track's artwork fades into the page surface.
 internal sealed class DailyArtworkHeader:Grid
 {
-    private readonly Image artwork=new(){Aspect=Aspect.AspectFill,Source="forest.png"};
+    private readonly Image artwork=Ui.Artwork("forest.png",Md.ShapeExtraLarge,square:false);
     private readonly Label count=Ui.Line("",TypeRole.BodyMedium,"OnSurfaceVariant");
     public DailyArtworkHeader(Func<Task> play)
     {

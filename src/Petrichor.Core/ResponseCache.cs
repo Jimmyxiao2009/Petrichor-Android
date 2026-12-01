@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -21,6 +22,7 @@ namespace Petrichor.Core
     public sealed class ResponseCache
     {
         private readonly IResponseCacheStore store;
+        private readonly Func<bool> canFetch;
         private readonly object sync = new object();
         private readonly Dictionary<string, CachedResponse> memory = new Dictionary<string, CachedResponse>();
         private readonly Dictionary<string, Task<CachedResponse>> reads = new Dictionary<string, Task<CachedResponse>>();
@@ -32,7 +34,11 @@ namespace Petrichor.Core
         private readonly AsyncLocal<Action<string>> observer = new AsyncLocal<Action<string>>();
         public event Action<string> Changed;
         public long Version { get; private set; }
-        public ResponseCache(IResponseCacheStore store) { this.store = store ?? throw new ArgumentNullException(nameof(store)); }
+        public ResponseCache(IResponseCacheStore store, Func<bool> canFetch = null)
+        {
+            this.store = store ?? throw new ArgumentNullException(nameof(store));
+            this.canFetch = canFetch ?? (() => true);
+        }
         public bool HasChanged(IEnumerable<string> keys,long version){lock(sync)return invalidatedAt>version||keys.Any(key=>revisions.ContainsKey(key)&&revisions[key]>version);}
         public IDisposable ObserveReads(Action<string> onRead) { var old=observer.Value; observer.Value=onRead; return new Scope(()=>observer.Value=old); }
         private sealed class Scope : IDisposable { private readonly Action close; public Scope(Action close){this.close=close;} public void Dispose()=>close(); }
@@ -48,11 +54,22 @@ namespace Petrichor.Core
             var cached = await WaitAsync(read, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
             lock(sync){if(epoch!=generation)throw new OperationCanceledException();}
-            if (cached != null && DateTimeOffset.UtcNow - cached.SavedAt < TimeSpan.FromDays(7)) {
-                if (DateTimeOffset.UtcNow - cached.SavedAt > freshFor) Observe(Refresh(key, epoch, fetch));
+            var age = cached == null ? TimeSpan.MaxValue : DateTimeOffset.UtcNow - cached.SavedAt;
+            var online = canFetch();
+            if (cached != null && (age < TimeSpan.FromDays(7) || (!online && age < TimeSpan.FromDays(30)))) {
+                if (online && age > freshFor) Observe(Refresh(key, epoch, fetch));
                 return (JObject)cached.Data.DeepClone();
             }
-            var result=await WaitAsync(Refresh(key, epoch, fetch), ct).ConfigureAwait(false);
+            if (!online) throw new MusicApiException(503, "当前离线，没有可用的缓存");
+            JObject result;
+            try { result = await WaitAsync(Refresh(key, epoch, fetch), ct).ConfigureAwait(false); }
+            catch (Exception error) when (cached != null && age < TimeSpan.FromDays(30) &&
+                (error is HttpRequestException || error is TimeoutException ||
+                 error is MusicApiException api && (api.Code == 408 || api.Code >= 500 && api.Code <= 599)))
+            {
+                ct.ThrowIfCancellationRequested();
+                result = cached.Data;
+            }
             lock(sync){if(epoch!=generation)throw new OperationCanceledException();}
             return (JObject)result.DeepClone();
         }

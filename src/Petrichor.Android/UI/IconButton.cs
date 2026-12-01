@@ -31,12 +31,19 @@ public sealed class IconButton:Grid
     {
         if(icon==name&&filled==filledGlyph)return;
         icon=name;filled=filledGlyph;
-        void Swap(){glyph.Text=Ui.Glyphs.GetValueOrDefault(name,Ui.Glyphs["headphones"]);glyph.FontFamily=filledGlyph?"IconsFilled":"Icons";}
-        if(!animate||!PageMotion.Enabled){Swap();return;}
-        // Icon swaps (play/pause, like) shrink out and grow back in rather than jumping.
         glyph.AbortAnimation("IconSwap");
-        new Animation(t=>{if(t<.5){glyph.Scale=1-.6*(t/.5);glyph.Opacity=1-t/.5;}else{if(glyph.Text!=Ui.Glyphs.GetValueOrDefault(name))Swap();var u=(t-.5)/.5;glyph.Scale=.4+.6*u;glyph.Opacity=u;}})
-            .Commit(glyph,"IconSwap",16,Md.Short4,Easing.Linear,(_,_)=>{Swap();glyph.Scale=1;glyph.Opacity=1;});
+        void Swap(){glyph.Text=Ui.IconGlyph(name);glyph.FontFamily=Ui.IconFont(filledGlyph);}
+        if(!animate||!PageMotion.Enabled){Swap();glyph.Scale=1;glyph.Opacity=1;return;}
+        var swapped=false;
+        new Animation(t=>{
+            if(t>=.5&&!swapped){Swap();swapped=true;}
+            var opacity=Math.Abs(2*t-1);
+            glyph.Opacity=opacity;
+            glyph.Scale=.4+.6*opacity;
+        }).Commit(glyph,"IconSwap",16,Md.Short4,Easing.Linear,(_,cancelled)=>{
+            if(cancelled)return;
+            Swap();glyph.Scale=1;glyph.Opacity=1;
+        });
     }
     private bool toggle;
     public bool Toggle{get=>toggle;set{toggle=value;Apply();}}

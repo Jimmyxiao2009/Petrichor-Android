@@ -14,12 +14,14 @@ public sealed class PlaylistPage : ListPage
     private readonly Grid selectionBar;
     private View? selectionActions;
     private readonly List<View> normalHeader=[];
+    protected override bool HasToolbarMenu=>true;
     // Mutations explicitly reload the playlist. Returning from a song menu or
     // player should preserve its rows and scroll position.
     protected override bool RefreshOnAppear=>renderedAccount!=(AppServices.Api.CurrentUser?.Id??0);
     public PlaylistPage(long id):base("歌单")
     {
         this.id=id;
+        SetToolbarMenuVisible(false);
         // Selection controls must stay visible when the detail header collapses
         // or the user scrolls through a long playlist.
         selectionBar=new Grid{ColumnDefinitions=[new(GridLength.Auto),new(GridLength.Star),new(GridLength.Auto)],ColumnSpacing=4,Padding=new Thickness(4,0,8,0),MinimumHeightRequest=56,IsVisible=false};
@@ -31,16 +33,20 @@ public sealed class PlaylistPage : ListPage
     }
     protected override async Task LoadAsync()
     {
-        var value=await AppServices.Api.GetPlaylistAsync(id,Token);
-        var tracks=await AppServices.Api.GetAllPlaylistTracksAsync(value,Token);Token.ThrowIfCancellationRequested();
+        var token=Token;
+        var value=await AppServices.Api.GetPlaylistAsync(id,token);
+        var tracks=await AppServices.Api.GetAllPlaylistTracksAsync(value,token);token.ThrowIfCancellationRequested();
         playlist=value;renderedAccount=AppServices.Api.CurrentUser?.Id??0;selecting=false;selectionBar.IsVisible=false;SuspendScrollHeader(false);PinFooter(false);ShowMini(true);Title="歌单";Header.Clear();Footer.Clear();normalHeader.Clear();
+        SetToolbarMenuVisible(AppServices.Api.CanDeletePlaylist(value));
         Header.Add(DesignControls.DetailHead(value.CoverUrl,value.Name,(value.Creator?.Nickname??"网易云音乐")+" · "+tracks.Count+"首","PLAYLIST"));
         ConfigureScrollHeader(value.CoverUrl,value.Name,240);
         if(!string.IsNullOrWhiteSpace(value.Description)){var description=Ui.Text(value.Description,TypeRole.BodyMedium,"OnSurfaceVariant");description.MaxLines=3;description.LineBreakMode=LineBreakMode.TailTruncation;description.HorizontalTextAlignment=TextAlignment.Center;description.Margin=new Thickness(0,16,0,0);Header.Add(description);}
-        var buttons=DesignControls.Actions(Ui.Button("播放全部",()=>Play(tracks),"filled","play"));
+        var playAll=Ui.Button("播放全部",()=>Play(tracks),"filled","play");
+        playAll.IsEnabled=tracks.Count>0;
+        var buttons=DesignControls.Actions(playAll);
         if(!AppServices.Api.IsLoggedIn||value.Creator?.Id!=AppServices.Api.CurrentUser!.Id)buttons.Add(Ui.Button(value.Subscribed?"已收藏":"收藏",()=>Run(async()=>{if(await Actions.RequireAccount(this)){await AppServices.Api.SetPlaylistSubscribedAsync(id,!value.Subscribed);await LoadAsync();}}),"tonal",value.Subscribed?"check":"add"));
         Header.Add(buttons);
-        Header.Add(Ui.Section(tracks.Count+" 首歌曲",()=>{SetSelection(!selecting);return Task.CompletedTask;},"多选"));
+        Header.Add(Ui.Section(tracks.Count+" 首歌曲",tracks.Count>0?()=>{SetSelection(true);return Task.CompletedTask;}:null,"多选"));
         normalHeader.AddRange(Header.Children.OfType<View>());
         var actions=new FlexLayout{Direction=Microsoft.Maui.Layouts.FlexDirection.Row,Wrap=Microsoft.Maui.Layouts.FlexWrap.Wrap,JustifyContent=Microsoft.Maui.Layouts.FlexJustify.Center};
         actions.Add(Ui.Button("播放",()=>Run(async()=>{var songs=Selected();if(songs.Count==0)throw new ArgumentException("请先选择歌曲。");await AppServices.Playback.PlayAsync(songs);}),"tonal","play"));
@@ -51,12 +57,34 @@ public sealed class PlaylistPage : ListPage
         selectionActions=actions;actions.IsVisible=false;Footer.Add(actions);
         Replace(tracks.Select((track,index)=>new MediaRow{Title=track.Name,Subtitle=track.ArtistText+" · "+track.Album.Name,Cover=AppServices.Offline.Cover(track),Value=track,Index=(index+1).ToString("D2")}));
         foreach(var row in Rows)row.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MediaRow.IsSelected)&&!updatingSelection)UpdateSelectionCount();};
+        UpdateSelectionCount();
+    }
+
+    protected override async Task OnToolbar()
+    {
+        if(selecting||playlist is not {} value||!AppServices.Api.CanDeletePlaylist(value))return;
+        var action=await Actions.Sheet(this,value.Name,"",[("delete-playlist","删除歌单")],value.CoverUrl);
+        if(action=="delete-playlist")await Actions.DeletePlaylist(this,value,async()=>{
+            SetToolbarMenuVisible(false);
+            if(ReferenceEquals(Shell.Current?.CurrentPage,this))await Ui.Pop();
+        });
+    }
+
+    protected override void AccountInvalidated()
+    {
+        playlist=null;
+        SetSelection(false);
+        SetToolbarMenuVisible(false);
+        UpdateScrollHeader(0);
+        Header.Clear();Footer.Clear();normalHeader.Clear();selectionActions=null;
+        base.AccountInvalidated();
     }
     private void UpdateSelectionCount()=>selectionCount.Text="已选择 "+Rows.Count(r=>r.IsSelected)+" 首";
     private List<Track> Selected()=>Rows.Where(r=>r.IsSelected).Select(r=>(Track)r.Value).ToList();
     private void SetSelection(bool enabled,MediaRow? first=null)
     {
         selecting=enabled;ShowMini(!enabled);PinFooter(enabled);foreach(var view in normalHeader)view.IsVisible=!enabled;
+        SetToolbarMenuVisible(!enabled&&playlist!=null&&AppServices.Api.CanDeletePlaylist(playlist));
         SuspendScrollHeader(enabled);
         if(selectionBar.IsVisible!=enabled){selectionBar.IsVisible=enabled;if(enabled)PageMotion.Reveal(selectionBar,-8);}
         if(selectionActions!=null){selectionActions.IsVisible=enabled;if(enabled)PageMotion.Reveal(selectionActions,12);}

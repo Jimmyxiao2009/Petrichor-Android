@@ -19,10 +19,16 @@ public class PlaybackService : Service
     private Bitmap? artwork;
     private string? artworkKey;
     private CancellationTokenSource? artworkLoading;
+    private CancellationTokenSource? widgetLoading;
+    private System.Threading.Timer? widgetProgress;
+    private bool foreground;
     private static PlaybackService? instance;
+    internal static Bitmap? WidgetArtwork => instance?.artwork;
     public static void Start()
     {
+        if (instance?.foreground == true) return;
         var context = global::Android.App.Application.Context;
+        PlaybackDiagnostics.Write("service.start_requested");
         ContextCompat.StartForegroundService(context, new Intent(context, typeof(PlaybackService)));
     }
     public static void Refresh() => MainThread.BeginInvokeOnMainThread(() => instance?.Update());
@@ -35,20 +41,73 @@ public class PlaybackService : Service
         noisy = new NoisyReceiver();
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) RegisterReceiver(noisy, new IntentFilter(AudioManager.ActionAudioBecomingNoisy), ReceiverFlags.NotExported);
         else RegisterReceiver(noisy, new IntentFilter(AudioManager.ActionAudioBecomingNoisy));
-        StartForeground(NotificationId, CreateNotification());
+        Promote(CreateNotification());
         Update();
+        widgetProgress = new System.Threading.Timer(_ => MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (instance == this && AppServices.Playback.IsPlaybackRequested) PlaybackWidgets.Refresh(this, artwork);
+        }), null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
-        StartForeground(NotificationId, CreateNotification());
-        _ = HandleAsync(intent?.Action);
+        PlaybackDiagnostics.Write("service.start", "startId=" + startId);
+        Promote(CreateNotification());
+        _ = HandleAsync(intent?.Action, intent?.GetLongExtra(PlaybackWidgets.PlaylistIdExtra, 0) ?? 0,
+            intent?.GetLongExtra(PlaybackWidgets.TrackIdExtra, 0) ?? 0);
         return StartCommandResult.NotSticky;
     }
-    private async Task HandleAsync(string? action)
+    private async Task HandleAsync(string? action, long playlistId, long trackId)
     {
-        try { switch(action) { case "toggle": await AppServices.Playback.ToggleAsync(); break; case "next": await AppServices.Playback.NextAsync(); break; case "previous": await AppServices.Playback.PreviousAsync(); break; } }
+        try
+        {
+            if (action != null) widgetLoading?.Cancel();
+            var playback = AppServices.Playback;
+            switch (action)
+            {
+                case "toggle": await playback.ToggleAsync(); break;
+                case "next": await playback.NextAsync(); break;
+                case "previous": await playback.PreviousAsync(); break;
+                case "widget_toggle":
+                    if (playback.Queue.Current != null) await playback.ToggleAsync();
+                    else
+                    {
+                        await AppServices.InitializeAsync();
+                        if (AppServices.Offline.Recent.FirstOrDefault() is { } recent) await playback.PlayAsync([recent]);
+                    }
+                    break;
+                case "widget_previous":
+                    if (playback.Queue.Current != null) await playback.PreviousAsync();
+                    break;
+                case "widget_next":
+                    if (playback.Queue.Current != null) await playback.NextAsync();
+                    break;
+                case "widget_playlist": await PlayWidgetContentAsync(false, playlistId, trackId); break;
+                case "widget_daily": await PlayWidgetContentAsync(true, 0, trackId); break;
+            }
+        }
         catch { /* Playback controller retains the error for the foreground UI. */ }
         Update();
+    }
+
+    private async Task PlayWidgetContentAsync(bool daily, long playlistId, long trackId)
+    {
+        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        widgetLoading = request;
+        var token = request.Token;
+        try
+        {
+            await AppServices.InitializeAsync().WaitAsync(token);
+            if (AppServices.Api.CurrentUser is not { Id: > 0 } user) return;
+            if (!daily && (playlistId <= 0 || PlaybackWidgets.GetPreset()?.Id != playlistId)) return;
+            var tracks = daily ? await AppServices.Api.GetDailySongsAsync(token) : await AppServices.Api.GetAllPlaylistTracksAsync(
+                await AppServices.Api.GetPlaylistAsync(playlistId, token), token);
+            token.ThrowIfCancellationRequested();
+            if (AppServices.Api.CurrentUser?.Id != user.Id) return;
+            await AppServices.Playback.PlayAsync(tracks, tracks.FirstOrDefault(track => track.Id == trackId));
+        }
+        catch (System.OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) { PlaybackDiagnostics.Write("widget.play_error", "type=" + error.GetType().Name); }
+        finally { if (ReferenceEquals(widgetLoading, request)) widgetLoading = null; }
     }
     private PendingIntent ActionIntent(string action, int id) => PendingIntent.GetService(this, id, new Intent(this, typeof(PlaybackService)).SetAction(action), PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;
     private Notification CreateNotification()
@@ -59,10 +118,10 @@ public class PlaybackService : Service
         notification.SetSmallIcon(Android.Resource.Drawable.IcMediaPlay);
         notification.SetContentTitle(track?.Name ?? "Petrichor"); notification.SetContentText(track?.ArtistText ?? "正在准备播放");
         notification.SetContentIntent(open); notification.SetVisibility(NotificationVisibility.Public);
-        notification.SetOnlyAlertOnce(true); notification.SetOngoing(playback.IsPlaying);
+        notification.SetOnlyAlertOnce(true); notification.SetOngoing(playback.KeepsServiceForeground);
         if (artwork != null) notification.SetLargeIcon(artwork);
         notification.AddAction(new Notification.Action.Builder(Android.Resource.Drawable.IcMediaPrevious, "上一首", ActionIntent("previous",1)).Build());
-        notification.AddAction(new Notification.Action.Builder(playback.IsPlaying?Android.Resource.Drawable.IcMediaPause:Android.Resource.Drawable.IcMediaPlay, playback.IsPlaying?"暂停":"播放", ActionIntent("toggle",2)).Build());
+        notification.AddAction(new Notification.Action.Builder(playback.IsPlaybackRequested?Android.Resource.Drawable.IcMediaPause:Android.Resource.Drawable.IcMediaPlay, playback.IsPlaybackRequested?"暂停":"播放", ActionIntent("toggle",2)).Build());
         notification.AddAction(new Notification.Action.Builder(Android.Resource.Drawable.IcMediaNext, "下一首", ActionIntent("next",3)).Build());
         var style = new Notification.MediaStyle(); style.SetMediaSession(session!.SessionToken); style.SetShowActionsInCompactView(0,1,2);
         notification.SetStyle(style); return notification.Build();
@@ -72,6 +131,7 @@ public class PlaybackService : Service
         if (session == null) return;
         var p = AppServices.Playback; var track = p.Queue.Current;
         UpdateArtwork(track);
+        PlaybackWidgets.Refresh(this, artwork);
         var metadata = new MediaMetadata.Builder(); metadata.PutString(MediaMetadata.MetadataKeyTitle,track?.Name);
         metadata.PutString(MediaMetadata.MetadataKeyArtist,track?.ArtistText); metadata.PutString(MediaMetadata.MetadataKeyAlbum,track?.Album?.Name);
         metadata.PutString(MediaMetadata.MetadataKeyMediaId,track?.Id.ToString());
@@ -82,10 +142,31 @@ public class PlaybackService : Service
         }
         metadata.PutLong(MediaMetadata.MetadataKeyDuration,(long)p.Duration.TotalMilliseconds); session.SetMetadata(metadata.Build());
         var state = new PlaybackState.Builder(); state.SetActions(PlaybackState.ActionPlay | PlaybackState.ActionPause | PlaybackState.ActionPlayPause | PlaybackState.ActionSkipToNext | PlaybackState.ActionSkipToPrevious | PlaybackState.ActionSeekTo);
-        state.SetState(p.IsLoading?PlaybackStateCode.Buffering:p.Error!=null?PlaybackStateCode.Error:p.IsPlaying?PlaybackStateCode.Playing:PlaybackStateCode.Paused,(long)p.Position.TotalMilliseconds,p.IsPlaying?1:0); session.SetPlaybackState(state.Build());
-        if (p.IsPlaying || p.IsLoading) StartForeground(NotificationId,CreateNotification());
-        else { StopForeground(StopForegroundFlags.Detach); ((NotificationManager)GetSystemService(NotificationService)!).Notify(NotificationId,CreateNotification()); }
+        var status = p.Error != null ? PlaybackStateCode.Error : p.IsPlaying ? PlaybackStateCode.Playing :
+            p.IsPlaybackRequested ? PlaybackStateCode.Buffering : PlaybackStateCode.Paused;
+        state.SetState(status,(long)p.Position.TotalMilliseconds,p.IsPlaying?1:0); session.SetPlaybackState(state.Build());
+        var notification = CreateNotification();
+        if (p.KeepsServiceForeground || widgetLoading != null) Promote(notification);
+        else
+        {
+            if (foreground) {
+                StopForeground(StopForegroundFlags.Detach); foreground = false;
+                PlaybackDiagnostics.Write("service.foreground", "active=false");
+            }
+            Notify(notification);
+        }
     }
+
+    private void Promote(Notification notification)
+    {
+        if (foreground) { Notify(notification); return; }
+        StartForeground(NotificationId, notification);
+        foreground = true;
+        PlaybackDiagnostics.Write("service.foreground", "active=true");
+    }
+
+    private void Notify(Notification notification) =>
+        ((NotificationManager)GetSystemService(NotificationService)!).Notify(NotificationId, notification);
     private void UpdateArtwork(Track? track)
     {
         var source = track == null ? "" : AppServices.Offline.Cover(track);
@@ -116,27 +197,35 @@ public class PlaybackService : Service
         }
     }
     public override IBinder? OnBind(Intent? intent) => null;
+    public override void OnTaskRemoved(Intent? rootIntent)
+    {
+        PlaybackDiagnostics.Write("service.task_removed", "foreground=" + foreground);
+        base.OnTaskRemoved(rootIntent);
+    }
+
     public override void OnDestroy()
     {
-        PlaybackDiagnostics.Write("service.destroy");
+        PlaybackDiagnostics.Write("service.destroy", "foreground=" + foreground);
         instance = null;
+        widgetProgress?.Dispose(); widgetProgress = null;
+        widgetLoading?.Cancel();
         artworkLoading?.Cancel(); artworkLoading = null;
         artwork?.Dispose(); artwork = null;
         if (noisy != null) { UnregisterReceiver(noisy); noisy.Dispose(); }
         session?.Release(); session?.Dispose(); session = null;
-        AppServices.Playback.Pause();
+        AppServices.Playback.Pause("service_destroy");
         base.OnDestroy();
     }
     private sealed class NoisyReceiver : BroadcastReceiver
-    { public override void OnReceive(Context? context, Intent? intent) { if (intent?.Action == AudioManager.ActionAudioBecomingNoisy) AppServices.Playback.Pause(); } }
+    { public override void OnReceive(Context? context, Intent? intent) { if (intent?.Action == AudioManager.ActionAudioBecomingNoisy) AppServices.Playback.Pause("audio_route_disconnected"); } }
     private sealed class SessionControls : MediaSession.Callback
     {
         private static async void Run(Func<Task> action) { try { await action(); } catch { } }
-        public override void OnPlay() { if (!AppServices.Playback.IsPlaying && !AppServices.Playback.IsLoading) Run(AppServices.Playback.ToggleAsync); }
-        public override void OnPause() => AppServices.Playback.Pause();
+        public override void OnPlay() { if (!AppServices.Playback.IsPlaybackRequested) Run(AppServices.Playback.ToggleAsync); }
+        public override void OnPause() => AppServices.Playback.Pause("media_session_pause");
         public override void OnSkipToNext() => Run(() => AppServices.Playback.NextAsync());
         public override void OnSkipToPrevious() => Run(AppServices.Playback.PreviousAsync);
         public override void OnSeekTo(long pos) => AppServices.Playback.Seek(TimeSpan.FromMilliseconds(pos));
-        public override void OnStop() => AppServices.Playback.Pause();
+        public override void OnStop() => AppServices.Playback.Pause("media_session_stop");
     }
 }

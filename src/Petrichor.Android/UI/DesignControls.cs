@@ -116,17 +116,6 @@ public sealed class FilterChip : Border
 
 public static class DesignControls
 {
-    public static void StyleSlider(Slider slider)
-    {
-        void Apply()
-        {
-            if(slider.Handler?.PlatformView is not global::Android.Widget.SeekBar native)return;
-            var density=native.Resources!.DisplayMetrics!.Density;int D(int value)=>(int)Math.Round(value*density);
-            native.ProgressDrawable=new WaveTrackDrawable(native);
-            native.SetThumb(new MusicThumbDrawable(native));native.ThumbOffset=D(2);native.SplitTrack=false;native.Background=null;native.SetPadding(D(12),0,D(12),0);native.SetMinimumHeight(D(48));
-        }
-        slider.HandlerChanged+=(_,_)=>Apply();slider.PropertyChanged+=(_,e)=>{if(e.PropertyName is nameof(Slider.MinimumTrackColor) or nameof(Slider.MaximumTrackColor) or nameof(Slider.ThumbColor))Apply();};
-    }
     public static FilterChip Chip(string title,Func<Task> action,bool selected=false)=>new(title,action,selected);
     public static HorizontalStackLayout ChipRow(params FilterChip[] chips)
     {
@@ -210,7 +199,7 @@ public static class DesignControls
     public static View DetailHead(string cover,string name,string meta,string kind,bool round=false)
     {
         var stack=new VerticalStackLayout{Spacing=4,Padding=new Thickness(0,8,0,0)};
-        var art=Ui.Cover(cover,200,round?100:Md.ShapeExtraLarge);art.HorizontalOptions=LayoutOptions.Center;art.Margin=new Thickness(0,0,0,16);stack.Add(art);
+        var art=round?Ui.Avatar(cover,200):Ui.Cover(cover,200,Md.ShapeExtraLarge);art.HorizontalOptions=LayoutOptions.Center;art.Margin=new Thickness(0,0,0,16);stack.Add(art);
         var category=Ui.Line(kind,TypeRole.LabelMedium,"OnSurfaceVariant");category.CharacterSpacing=1;category.HorizontalTextAlignment=TextAlignment.Center;stack.Add(category);
         var title=Ui.Text(name,TypeRole.HeadlineSmall);title.MaxLines=2;title.LineBreakMode=LineBreakMode.TailTruncation;title.HorizontalTextAlignment=TextAlignment.Center;stack.Add(title);
         var detail=Ui.Text(meta,TypeRole.BodyMedium,"OnSurfaceVariant");detail.HorizontalTextAlignment=TextAlignment.Center;stack.Add(detail);return stack;

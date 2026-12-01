@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/widget_daily"
+    android:previewImage="@mipmap/petrichor_launcher"
+    android:previewLayout="@layout/widget_daily"
+    android:description="@string/widget_daily_description"
+    android:minWidth="176dp"
+    android:minHeight="112dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:minResizeWidth="108dp"
+    android:minResizeHeight="56dp"
+    android:widgetCategory="home_screen"
+    android:updatePeriodMillis="1800000" />

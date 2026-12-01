@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_button_name">单键播放</string>
+    <string name="widget_button_description">播放或暂停当前歌曲</string>
+    <string name="widget_mini_name">迷你播放器</string>
+    <string name="widget_mini_description">歌名、封面与播放进度</string>
+    <string name="widget_bar_name">横条播放控制</string>
+    <string name="widget_bar_description">封面、进度与三键播放控制</string>
+    <string name="widget_cover_name">封面播放器</string>
+    <string name="widget_cover_description">专辑封面、歌曲信息和播放控制</string>
+    <string name="widget_recommend_name">音乐推荐</string>
+    <string name="widget_recommend_description">查看推荐歌单</string>
+    <string name="widget_playlists_name">我的歌单</string>
+    <string name="widget_playlists_description">一键播放预设歌单</string>
+    <string name="widget_daily_name">每日推荐</string>
+    <string name="widget_daily_description">播放今日推荐歌曲</string>
+</resources>

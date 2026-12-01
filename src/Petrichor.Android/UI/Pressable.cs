@@ -83,8 +83,8 @@ internal sealed class GlyphDrawable:Drawable
     private int alpha=255;
     public GlyphDrawable(global::Android.Content.Context context,string name,bool filled,double sizeDp=24)
     {
-        glyph=Ui.Glyphs.GetValueOrDefault(name,Ui.Glyphs["headphones"]);
-        var file=filled?"MaterialIcons-Regular.ttf":"MaterialIconsOutlined-Regular.otf";
+        glyph=Ui.IconGlyph(name);
+        var file=Ui.IconFontFile(filled);
         if(!faces.TryGetValue(file,out var face))faces[file]=face=global::Android.Graphics.Typeface.CreateFromAsset(context.Assets,file)!;
         paint.SetTypeface(face);size=(int)Math.Round(sizeDp*context.Resources!.DisplayMetrics!.Density);paint.TextSize=size;
     }

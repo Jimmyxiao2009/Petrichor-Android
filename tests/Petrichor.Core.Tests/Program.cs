@@ -98,6 +98,15 @@ internal static class Program {
           using(var cancelled=new CancellationTokenSource()){cancelled.Cancel();try{await client.GetAllPlaylistTracksAsync(largePlaylist,cancelled.Token);throw new Exception("Cancellation ignored");}catch(OperationCanceledException){Check(true,"Complete playlist respects cancellation before reusing detail");}}
 
 queue.Replace(new[]{new Track{Id=1},new Track{Id=4}});queue.InsertNext(new[]{new Track{Id=2},new Track{Id=3}});queue.Append(new[]{new Track{Id=5}});Check(queue.Current.Id==1&&queue.Tracks.Select(t=>t.Id).SequenceEqual(new long[]{1,2,3,4,5}),"Batch queue insert/append preserves current track and order");
+        var previewQueue = new PlaybackQueue();
+        previewQueue.Replace(queue.Tracks);
+        Check(previewQueue.PeekNext().Id == 2 && previewQueue.Index == 0, "Looking ahead leaves the current queue position unchanged");
+        previewQueue.Shuffle = true;
+        var planned = previewQueue.PeekNext();
+        Check(previewQueue.PeekNext() == planned && previewQueue.MoveNext() && previewQueue.Current == planned,
+            "Shuffle advances to the same track that was selected for prefetch");
+        previewQueue.Repeat = RepeatMode.One;
+        Check(previewQueue.PeekNext() == previewQueue.Current, "Repeat-one points to the current track instead of prefetching another");
         fake.Bodies.Enqueue("{\"code\":200,\"comments\":[{\"commentId\":8000000000,\"content\":\"雨\",\"user\":{\"userId\":123,\"nickname\":\"听众\"},\"time\":1000,\"likedCount\":5,\"ipLocation\":\"浙江\"}],\"hotComments\":[],\"total\":40,\"more\":true}");
         var comments=await client.GetCommentsAsync(1,10,20);Check(comments.Items[0].Id==8000000000&&comments.Items[0].LikeCount==5&&comments.HasMore&&(int)fake.LastPayload["offset"]==20,"Comment pagination normalizes 64-bit IDs and likes");
         Check(comments.Items[0].Location=="浙江","Legacy string ipLocation is read without throwing");
@@ -114,10 +123,13 @@ queue.Replace(new[]{new Track{Id=1},new Track{Id=4}});queue.InsertNext(new[]{new
         Check(!sleep.IsActive && sleep.Remaining(now) == null, "Sleep timer starts inactive");
         sleep.Start(TimeSpan.FromMinutes(30), false, now);
         Check(sleep.IsActive && sleep.Remaining(now) == TimeSpan.FromMinutes(30), "Sleep timer reports remaining time");
+        Check(sleep.ScheduledDuration == TimeSpan.FromMinutes(30) && sleep.Remaining(now.AddMinutes(20)) == TimeSpan.FromMinutes(10),
+            "The selected sleep duration stays distinct from the remaining time");
         Check(sleep.OnDeadline(now.AddMinutes(29), true) == SleepAction.None, "Sleep timer ignores ticks before the deadline");
         Check(sleep.OnDeadline(now.AddMinutes(31), true) == SleepAction.PauseNow && !sleep.IsActive, "Sleep timer pauses immediately at the deadline");
         sleep.Start(TimeSpan.FromMinutes(30), true, now);
         Check(sleep.OnDeadline(now.AddMinutes(31), true) == SleepAction.PauseAfterTrack && sleep.WaitingForTrackEnd, "Finish-track timer waits for the current song");
+        Check(sleep.ScheduledDuration == null, "After the countdown the active sleep option changes to finishing the track");
         Check(sleep.OnDeadline(now.AddMinutes(32), true) == SleepAction.None, "Finish-track timer does not fire again while waiting");
         Check(sleep.OnTrackEnded() && !sleep.IsActive, "Finish-track timer pauses when the current song ends");
         Check(!sleep.OnTrackEnded(), "Track end is ignored after the timer stopped");

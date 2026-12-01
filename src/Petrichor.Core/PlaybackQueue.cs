@@ -35,23 +35,36 @@ namespace Petrichor.Core
     public sealed class PlaybackQueue
     {
         private readonly List<Track> tracks = new List<Track>(); private readonly Random random = new Random();
+        private int shuffleNext = -1;
+        private bool shuffle;
         public IReadOnlyList<Track> Tracks => tracks.AsReadOnly(); public int Index { get; private set; } = -1;
         public Track Current => Index >= 0 && Index < tracks.Count ? tracks[Index] : null;
-        public RepeatMode Repeat { get; set; } public bool Shuffle { get; set; }
+        public RepeatMode Repeat { get; set; }
+        public bool Shuffle { get => shuffle; set { if (shuffle != value) { shuffle = value; shuffleNext = -1; } } }
         public void Replace(IEnumerable<Track> items, int start = 0) {
             if (items == null) throw new ArgumentNullException(nameof(items)); var next = new List<Track>(items);
             if (next.Count != 0 && (start < 0 || start >= next.Count)) throw new ArgumentOutOfRangeException(nameof(start));
-            tracks.Clear(); tracks.AddRange(next); Index = tracks.Count == 0 ? -1 : start;
+            tracks.Clear(); tracks.AddRange(next); Index = tracks.Count == 0 ? -1 : start; shuffleNext = -1;
         }
         public void Append(IEnumerable<Track> items){if(items==null)throw new ArgumentNullException(nameof(items));tracks.AddRange(items);if(Index<0&&tracks.Count>0)Index=0;}
-        public void InsertNext(IEnumerable<Track> items){if(items==null)throw new ArgumentNullException(nameof(items));tracks.InsertRange(Math.Max(0,Index+1),items);if(Index<0&&tracks.Count>0)Index=0;}
+        public void InsertNext(IEnumerable<Track> items){if(items==null)throw new ArgumentNullException(nameof(items));tracks.InsertRange(Math.Max(0,Index+1),items);if(Index<0&&tracks.Count>0)Index=0;shuffleNext=-1;}
+        public Track PeekNext() { var next = NextIndex(false); return next < 0 ? null : tracks[next]; }
         public bool MoveNext(bool userInitiated = false) {
-            if (tracks.Count == 0) return false; if (Repeat == RepeatMode.One && !userInitiated) return true;
-            if (Shuffle && tracks.Count > 1) { Index = (Index + 1 + random.Next(tracks.Count - 1)) % tracks.Count; return true; }
-            if (Index + 1 < tracks.Count) { Index++; return true; }
-            if (Repeat == RepeatMode.All || (Repeat == RepeatMode.One && userInitiated)) { Index = 0; return true; } return false;
+            var next = NextIndex(userInitiated);
+            if (next < 0) return false;
+            Index = next; shuffleNext = -1; return true;
         }
-        public bool MovePrevious() { if (tracks.Count == 0) return false; if (Index > 0) { Index--; return true; } if (Repeat == RepeatMode.All || Repeat == RepeatMode.One) { Index = tracks.Count - 1; return true; } return false; }
+        private int NextIndex(bool userInitiated) {
+            if (tracks.Count == 0) return -1;
+            if (Repeat == RepeatMode.One && !userInitiated) return Index;
+            if (Shuffle && tracks.Count > 1) {
+                if (shuffleNext < 0) shuffleNext = (Index + 1 + random.Next(tracks.Count - 1)) % tracks.Count;
+                return shuffleNext;
+            }
+            if (Index + 1 < tracks.Count) return Index + 1;
+            return Repeat == RepeatMode.All || (Repeat == RepeatMode.One && userInitiated) ? 0 : -1;
+        }
+        public bool MovePrevious() { if (tracks.Count == 0) return false; if (Index > 0) { Index--; shuffleNext = -1; return true; } if (Repeat == RepeatMode.All || Repeat == RepeatMode.One) { Index = tracks.Count - 1; shuffleNext = -1; return true; } return false; }
     }
 }
 

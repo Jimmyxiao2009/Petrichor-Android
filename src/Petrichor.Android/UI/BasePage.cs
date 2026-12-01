@@ -15,6 +15,7 @@ public abstract class BasePage : ContentPage
     private readonly HorizontalStackLayout actions=new(){Spacing=0,VerticalOptions=LayoutOptions.Center};
     private readonly Label headerCaption;
     private readonly IconButton? headerBack;
+    private readonly IconButton? headerMore;
     private Grid? compactHeader;
     private Image? compactCover;
     private double compactThreshold=180;
@@ -41,14 +42,23 @@ public abstract class BasePage : ContentPage
         compactCover!.Source=Ui.Art(cover,200);((Label)compactHeader.Children[1]).Text=name;SemanticProperties.SetDescription(compactHeader,"歌单："+name);UpdateScrollHeader(0);
     }
     private bool compactSuspended;
-    protected void SuspendScrollHeader(bool suspend){compactSuspended=suspend;if(suspend&&compactHeader!=null){compactHeader.IsVisible=false;headerCaption.IsVisible=true;headerCaption.Opacity=1;}}
+    private double scrollOffset;
+    protected void SuspendScrollHeader(bool suspend)
+    {
+        compactSuspended=suspend;
+        if(compactHeader==null)return;
+        if(suspend){compactHeader.IsVisible=false;headerCaption.IsVisible=true;headerCaption.Opacity=1;}
+        else UpdateScrollHeader(scrollOffset);
+    }
     protected void UpdateScrollHeader(double offset){
+        scrollOffset=offset;
         SetScrolled(offset>1);
         if(compactHeader==null||compactSuspended)return;var p=Math.Clamp((offset-compactThreshold)/64,0,1);
         compactHeader.IsVisible=p>0;compactHeader.Opacity=p;compactHeader.TranslationY=8*(1-p);compactCover!.Scale=.85+.15*p;
         headerCaption.IsVisible=p<1;headerCaption.Opacity=1-p;
     }
     protected void SetHeaderVisible(bool visible)=>header.IsVisible=visible;
+    protected void SetToolbarMenuVisible(bool visible){if(headerMore!=null)headerMore.IsVisible=visible;}
     private CancellationTokenSource life = new();
     private bool loaded;
     private bool visible,cacheDirty;
@@ -79,7 +89,7 @@ public abstract class BasePage : ContentPage
         titleHost=new Grid{VerticalOptions=LayoutOptions.Center};titleHost.Add(caption);header.Add(titleHost,1);
         caption.SetBinding(Label.TextProperty,new Binding(nameof(Title),source:this));
         if(root){actions.Add(Ui.Icon("search",()=>Open(new SearchPage()),"搜索",foreground:"OnSurface"));actions.Add(Ui.Icon("settings",()=>Open(new SettingsPage()),"设置"));}
-        else if(HasToolbarMenu)actions.Add(Ui.Icon("more",()=>Run(OnToolbar,false),"更多操作"));
+        else if(HasToolbarMenu)actions.Add(headerMore=Ui.Icon("more",()=>Run(OnToolbar,false),"更多操作"));
         header.Add(actions,2);
         header.Add(progress);Grid.SetColumnSpan(progress,3);
         // Shell's visible navigation bar already consumes the bottom system inset.

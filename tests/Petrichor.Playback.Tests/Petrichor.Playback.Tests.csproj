@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Petrichor.Core/Petrichor.Core.csproj" />
     <Compile Include="../../src/Petrichor.Android/Services/PlaybackController.cs" Link="PlaybackController.cs" />
+    <Compile Include="../../src/Petrichor.Android/Services/AudioCache.cs" Link="AudioCache.cs" />
     <Compile Include="../../src/Petrichor.Android/Services/RollingDiagnosticLog.cs" Link="RollingDiagnosticLog.cs" />
   </ItemGroup>
 </Project>

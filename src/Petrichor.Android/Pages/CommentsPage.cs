@@ -108,7 +108,7 @@ internal sealed class CommentView : ContentView
         BindingContextChanged+=(_,_)=>{
             if(BindingContext is not MediaRow{Value:MusicComment c})return;
             comment=c;nickname.Text=c.Nickname;date.Text=c.DateText+(string.IsNullOrEmpty(c.Location)?"":" · "+c.Location);
-            avatar.Source=Ui.Art(c.User?.AvatarUrl,120);liked.SetIcon("thumb",c.Liked);liked.Selected=c.Liked;likes.Text=c.LikeCount>0?c.LikeCount.ToString():"";likes.SetDynamicResource(Label.TextColorProperty,c.Liked?"Primary":"OnSurfaceVariant");
+            avatar.Source=string.IsNullOrWhiteSpace(c.User?.AvatarUrl)?null:Ui.Art(c.User.AvatarUrl,120);liked.SetIcon("thumb",c.Liked);liked.Selected=c.Liked;likes.Text=c.LikeCount>0?c.LikeCount.ToString():"";likes.SetDynamicResource(Label.TextColorProperty,c.Liked?"Primary":"OnSurfaceVariant");
             quote.Text="回复 "+c.RepliedNickname+"："+c.RepliedContent;quoted.IsVisible=!string.IsNullOrEmpty(c.RepliedNickname);
             words.Text=c.Content;replies.Text="查看 "+c.ReplyCount+" 条回复";replies.IsVisible=c.ReplyCount>0;
         };

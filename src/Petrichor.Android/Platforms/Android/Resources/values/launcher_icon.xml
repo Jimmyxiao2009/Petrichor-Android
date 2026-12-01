@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="petrichor_launcher_background">#F01E3F</color>
+    <item type="mipmap" name="petrichor_launcher">@mipmap/appicon</item>
+</resources>

@@ -52,7 +52,7 @@ public sealed class MediaRowView : ContentView
         BindingContextChanged+=(_,_)=>{
             if(BindingContext is not MediaRow item)return;
             title.Text=item.Title;subtitle.IsVisible=item.Subtitle.Length>0;
-            if(item.ShowCover&&coverUrl!=item.Cover){coverUrl=item.Cover;cover.Source=string.IsNullOrWhiteSpace(item.Cover)?null:Ui.Art(item.Cover,200);}
+            if(item.Index==null&&coverUrl!=item.Cover){coverUrl=item.Cover;cover.Source=string.IsNullOrWhiteSpace(item.Cover)?null:Ui.Art(item.Cover,200);}
             highlight.IsVisible=item.IsCurrent;
             title.SetDynamicResource(Label.TextColorProperty,item.IsCurrent?"OnSecondaryContainer":"OnSurface");
             subtitle.SetDynamicResource(Label.TextColorProperty,item.IsCurrent?"OnSecondaryContainer":"OnSurfaceVariant");

@@ -7,8 +7,13 @@ namespace Petrichor.Core
     public sealed class MusicApiException : Exception
     {
         public int Code { get; }
+        private readonly bool loginAttempt;
         public MusicApiException(int code, string message, Exception innerException = null) : base(message, innerException) { Code = code; }
-        public bool RequiresLogin => Code == 301 || Code == 302 || Code == 401;
+        internal MusicApiException(int code, string message, bool loginAttempt) : this(code, message) { this.loginAttempt = loginAttempt; }
+        public bool RequiresLogin => !loginAttempt && (Code == 301 || Code == 302 || Code == 401);
+        public bool RequiresLoginVerification => loginAttempt &&
+            (Message.Contains("环境不安全") || Message.Contains("环境异常") || Message.Contains("风险环境") ||
+             Message.Contains("登录风险") || Message.Contains("安全验证") || Message.Contains("风控"));
     }
     public sealed class Artist { public long Id { get; set; } public string Name { get; set; } public string CoverUrl { get; set; } = ""; }
     public sealed class Album { public long Id { get; set; } public string Name { get; set; } public string CoverUrl { get; set; } }

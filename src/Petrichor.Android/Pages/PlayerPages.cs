@@ -7,11 +7,11 @@ namespace Petrichor.Mobile.Pages;
 // Playback, stream permissions, queue, comments and storage remain Petrichor codebehind.
 public sealed class PlayerPage : BasePage
 {
-    private readonly Image art=new(),lyricArt=new();
+    private readonly Image art=Ui.Artwork("forest.png",Md.ShapeExtraLarge,square:false),lyricArt=Ui.Cover("forest.png",56,Md.ShapeMedium);
     private readonly Label title=Ui.Line("",TypeRole.TitleLarge),artist=Ui.Line("",TypeRole.BodyLarge,"OnSurfaceVariant"),hint=Ui.Text("",TypeRole.BodySmall,"OnSurfaceVariant"),quality=Ui.Line("",TypeRole.LabelMedium,"OnSurfaceVariant");
     private readonly Label lyricTitle=Ui.Line("",TypeRole.TitleMedium),lyricArtist=Ui.Line("",TypeRole.BodyMedium,"OnSurfaceVariant");
-    private readonly MusicSlider seek=new(){Minimum=0,Maximum=1,HeightRequest=48};
-    private readonly Label seekPreview=Ui.Line("",TypeRole.LabelMedium,"OnPrimary");
+    private readonly MusicSlider seek=new(){Minimum=0,Maximum=1,HeightRequest=MusicSlider.TouchHeight};
+    private readonly Label seekPreview=Ui.Line("",TypeRole.LabelMedium,"InverseOnSurface");
     private readonly Border previewBubble;
     private double? pendingSeek;
     private long seekDeadline,seekRevision,scrubTrackId;
@@ -30,7 +30,6 @@ public sealed class PlayerPage : BasePage
     private readonly Label elapsed=Ui.Line("0:00",TypeRole.LabelMedium,"OnSurfaceVariant"),duration=Ui.Line("0:00",TypeRole.LabelMedium,"OnSurfaceVariant");
     private readonly VerticalStackLayout lyricLines=new(){Spacing=24,Padding=new Thickness(24,24,24,120)};
     private readonly ScrollView lyricScroll;
-    private readonly Border cover,smallCover;
     private readonly Grid main,lyricPane;
     private readonly List<Label> lyricLabels=[];
     private Lyrics? lyrics;
@@ -39,7 +38,7 @@ public sealed class PlayerPage : BasePage
     private RepeatMode? renderedRepeat;
     private bool? renderedShuffle,renderedPlaying;
     private long lastId=long.MinValue;
-    internal View TransitionCover=>showLyrics?smallCover:cover;
+    internal View TransitionCover=>showLyrics?lyricArt:art;
     internal double TransitionRadius=>showLyrics?Md.ShapeMedium:Md.ShapeExtraLarge;
     internal override string BackgroundKey=>"SurfaceContainer";
     protected override bool TintAppBarOnScroll=>false;
@@ -47,24 +46,25 @@ public sealed class PlayerPage : BasePage
     {
         main=new Grid{Padding=new Thickness(24,0,24,24),RowDefinitions=[new(GridLength.Auto),new(GridLength.Auto),new(GridLength.Auto),new(GridLength.Auto),new(GridLength.Auto),new(GridLength.Star)]};
         var hero=new Grid{Margin=new Thickness(0,16,0,24)};
-        art.Aspect=Aspect.AspectFill;art.Source="forest.png";
-        cover=Ui.Card(art,"SurfaceContainerHighest",Md.ShapeExtraLarge,0);cover.HorizontalOptions=LayoutOptions.Center;cover.VerticalOptions=LayoutOptions.Center;
-        hero.Add(cover);main.Add(hero);
-        Pressable.Attach(cover,ToggleLyrics,radius:Md.ShapeExtraLarge,description:"点击封面显示歌词");
+        art.HorizontalOptions=LayoutOptions.Center;art.VerticalOptions=LayoutOptions.Center;art.InputTransparent=false;
+        hero.Add(art);main.Add(hero);
+        Pressable.Attach(art,ToggleLyrics,radius:Md.ShapeExtraLarge,description:"点击封面显示歌词");
         var song=new Grid{ColumnDefinitions=[new(GridLength.Star),new(GridLength.Auto),new(GridLength.Auto)],ColumnSpacing=0,MinimumHeightRequest=56};
         var caption=new VerticalStackLayout{Spacing=2,VerticalOptions=LayoutOptions.Center};Md.SetMedium(title,true);caption.Add(title);caption.Add(artist);quality.IsVisible=false;quality.Margin=new Thickness(0,4,0,0);caption.Add(quality);song.Add(caption);
         like=new IconButton("like",()=>Run(ToggleLike),"喜欢或取消喜欢"){Toggle=true};song.Add(like,1);
         song.Add(Ui.Icon("more",()=>Run(OnToolbar,false),"播放选项"),2);main.Add(song,0,1);
         hint.IsVisible=false;hint.Margin=new Thickness(0,8,0,0);main.Add(hint,0,2);
-        seek.SetDynamicResource(Slider.MinimumTrackColorProperty,"Primary");seek.SetDynamicResource(Slider.ThumbColorProperty,"Primary");seek.SetDynamicResource(Slider.MaximumTrackColorProperty,"SecondaryContainer");DesignControls.StyleSlider(seek);
+        seek.SetDynamicResource(Slider.MinimumTrackColorProperty,"Primary");seek.SetDynamicResource(Slider.ThumbColorProperty,"Primary");seek.SetDynamicResource(Slider.MaximumTrackColorProperty,"SecondaryContainer");
+        seek.SetDynamicResource(MusicSlider.StopColorProperty,"OnSecondaryContainer");
         SemanticProperties.SetDescription(seek,"播放进度");
-        var seekArea=new Grid{RowDefinitions=[new(28),new(48)],Margin=new Thickness(-12,8,-12,0)};
+        var seekArea=new Grid{RowDefinitions=[new(32),new(MusicSlider.TouchHeight)],Margin=new Thickness(-12,4,-12,0)};
         seekPreview.HorizontalTextAlignment=TextAlignment.Center;seekPreview.VerticalTextAlignment=TextAlignment.Center;
-        previewBubble=new Border{Content=seekPreview,WidthRequest=56,HeightRequest=24,HorizontalOptions=LayoutOptions.Start,VerticalOptions=LayoutOptions.Center,StrokeThickness=0,Padding=0,IsVisible=false,InputTransparent=true,StrokeShape=new Microsoft.Maui.Controls.Shapes.RoundRectangle{CornerRadius=12}};previewBubble.SetDynamicResource(BackgroundColorProperty,"Primary");seekArea.Add(previewBubble);seekArea.Add(seek,0,1);main.Add(seekArea,0,3);
+        previewBubble=new Border{Content=seekPreview,WidthRequest=64,HeightRequest=32,HorizontalOptions=LayoutOptions.Start,VerticalOptions=LayoutOptions.Center,StrokeThickness=0,Padding=new Thickness(8,0),IsVisible=false,InputTransparent=true,StrokeShape=new Microsoft.Maui.Controls.Shapes.RoundRectangle{CornerRadius=Md.ShapeSmall}};previewBubble.SetDynamicResource(BackgroundColorProperty,"InverseSurface");seekArea.Add(previewBubble);seekArea.Add(seek,0,1);main.Add(seekArea,0,3);
         seek.ValueChanged+=(_,e)=>{if(writingSeek)return;if(dragging)PreviewSeek();else CommitSeek(e.NewValue);};
         seek.DragStarted+=(_,_)=>{dragging=true;scrubTrackId=AppServices.Playback.Queue.Current?.Id??0;pendingSeek=null;seek.WaitingForSeek=false;seekRevision++;ShowBubble(true);PreviewSeek();};
         seek.DragCompleted+=(_,_)=>{dragging=false;ShowBubble(false);if(seek.GestureCancelled||scrubTrackId!=AppServices.Playback.Queue.Current?.Id)Update();else CommitSeek(seek.Value);};
         seek.SizeChanged+=(_,_)=>{if(dragging)PreviewSeek();};
+        previewBubble.SizeChanged+=(_,_)=>{if(dragging)PreviewSeek();};
         var times=new Grid{ColumnDefinitions=[new(GridLength.Star),new(GridLength.Auto)]};times.Add(elapsed);times.Add(duration,1);main.Add(times,0,4);
         var controls=new Grid{ColumnDefinitions=[new(GridLength.Star),new(GridLength.Star),new(GridLength.Auto),new(GridLength.Star),new(GridLength.Star)],ColumnSpacing=4,VerticalOptions=LayoutOptions.Center,MinimumHeightRequest=96};
         shuffle=new IconButton("shuffle",async()=>{var q=AppServices.Playback.Queue;q.Shuffle=!q.Shuffle;UpdateModes();await shuffle!.Pop();},"随机播放");controls.Add(shuffle);
@@ -75,14 +75,14 @@ public sealed class PlayerPage : BasePage
         repeat=new IconButton("repeat",async()=>{var q=AppServices.Playback.Queue;q.Repeat=(RepeatMode)(((int)q.Repeat+1)%3);UpdateModes();await repeat!.Pop();},"循环模式");controls.Add(repeat,4);main.Add(controls,0,5);
         lyricPane=new Grid{IsVisible=false,RowDefinitions=[new(GridLength.Auto),new(GridLength.Star)]};
         var lyricHeader=new Grid{ColumnDefinitions=[new(56),new(GridLength.Star),new(GridLength.Auto)],Padding=new Thickness(Md.Margin,12,4,12),ColumnSpacing=16};
-        lyricArt.Aspect=Aspect.AspectFill;lyricArt.Source="forest.png";smallCover=Ui.Card(lyricArt,"SurfaceContainerHighest",Md.ShapeMedium,0);smallCover.WidthRequest=56;smallCover.HeightRequest=56;lyricHeader.Add(smallCover);
+        lyricHeader.Add(lyricArt);
         var lyricCaption=new VerticalStackLayout{Spacing=2,VerticalOptions=LayoutOptions.Center};lyricCaption.Add(lyricTitle);lyricCaption.Add(lyricArtist);lyricHeader.Add(lyricCaption,1);
         lyricHeader.Add(Ui.Icon("down",ToggleLyrics,"返回封面",foreground:"OnSurface"),2);lyricPane.Add(lyricHeader);
         lyricScroll=new ScrollView{Content=lyricLines,VerticalScrollBarVisibility=ScrollBarVisibility.Never};lyricPane.Add(lyricScroll,0,1);
         var playerScroll=new ScrollView{Content=main,VerticalScrollBarVisibility=ScrollBarVisibility.Never};
         queueView=new PlayerQueueView(this);
         deck=new PlayerDeck(playerScroll,functionsHost,queueHost);deck.StateChanged+=pane=>{PrepareFunctions();SetPlayerHeader(pane);if(pane==PlayerPane.Queue)queueView.Refresh(true);};
-        void SizeCover(){if(deck.Height<=0)return;main.HeightRequest=Math.Max(600,deck.Height);var side=Math.Max(1,Math.Min(420,Math.Min(main.Width-48,deck.Height*.46)));if(Math.Abs(cover.WidthRequest-side)>.5){cover.WidthRequest=side;cover.HeightRequest=side;}}
+        void SizeCover(){if(deck.Height<=0)return;main.HeightRequest=Math.Max(600,deck.Height);var side=Math.Max(1,Math.Min(420,Math.Min(main.Width-48,deck.Height*.46)));if(Math.Abs(art.WidthRequest-side)>.5){art.WidthRequest=side;art.HeightRequest=side;}}
         main.SizeChanged+=(_,_)=>SizeCover();deck.SizeChanged+=(_,_)=>SizeCover();
         var root=new Grid();root.Add(deck);root.Add(lyricPane);Body.Content=root;UpdateModes();Update();
     }
@@ -125,8 +125,9 @@ public sealed class PlayerPage : BasePage
     private void PreviewSeek()
     {
         seekPreview.Text=Ui.Duration((int)seek.Value);elapsed.Text=seekPreview.Text;SemanticProperties.SetDescription(previewBubble,"预览进度 "+seekPreview.Text);
-        var fraction=(seek.Value-seek.Minimum)/Math.Max(1,seek.Maximum-seek.Minimum);
-        previewBubble.TranslationX=Math.Clamp(12+Math.Max(0,seek.Width-24)*fraction-28,0,Math.Max(0,seek.Width-56));
+        var hintWidth=previewBubble.WidthRequest;
+        var left=Math.Clamp(seek.HandleCenter-hintWidth/2,0,Math.Max(0,seek.Width-hintWidth));
+        previewBubble.TranslationX=left-previewBubble.X;
     }
     private void CommitSeek(double value)
     {
@@ -185,7 +186,7 @@ public sealed class PlayerPage : BasePage
     }
     private void UpdateLike(bool animate=false)
     {
-        functionLike.Text=isLiked?"已喜欢":"未喜欢";like.SetIcon(isLiked?"liked":"like",isLiked,animate);like.Selected=isLiked;
+        functionLike.Text=isLiked?"已喜欢":"未喜欢";like.SetIcon("like",isLiked,animate);like.Selected=isLiked;
         SemanticProperties.SetDescription(like,isLiked?"取消喜欢":"喜欢或取消喜欢");
     }
     private async Task LoadLikeState(){
@@ -295,8 +296,8 @@ public sealed class QueuePage : ListPage
     {
         var heading=new Grid{ColumnDefinitions=[new(GridLength.Star),new(GridLength.Auto)],Margin=new Thickness(0,0,0,4)};heading.Add(Ui.Line("接下来播放",TypeRole.HeadlineSmall));heading.Add(count,1);Header.Add(heading);
         static string RepeatText(RepeatMode mode)=>mode switch{RepeatMode.One=>"单曲循环",RepeatMode.All=>"列表循环",_=>"不循环"};
-        FilterChip? repeat=null;repeat=DesignControls.Chip(RepeatText(AppServices.Playback.Queue.Repeat),()=>{var q=AppServices.Playback.Queue;q.Repeat=(RepeatMode)(((int)q.Repeat+1)%3);repeat!.Text=RepeatText(q.Repeat);repeat.IsSelected=q.Repeat!=RepeatMode.Off;return Task.CompletedTask;},AppServices.Playback.Queue.Repeat!=RepeatMode.Off);
-        FilterChip? shuffle=null;shuffle=DesignControls.Chip("随机播放",()=>{var q=AppServices.Playback.Queue;q.Shuffle=!q.Shuffle;shuffle!.IsSelected=q.Shuffle;return Task.CompletedTask;},AppServices.Playback.Queue.Shuffle);
+        FilterChip? repeat=null;repeat=DesignControls.Chip(RepeatText(AppServices.Playback.Queue.Repeat),()=>{var q=AppServices.Playback.Queue;q.Repeat=(RepeatMode)(((int)q.Repeat+1)%3);repeat!.Text=RepeatText(q.Repeat);repeat.IsSelected=q.Repeat!=RepeatMode.Off;AppServices.Playback.Notify();return Task.CompletedTask;},AppServices.Playback.Queue.Repeat!=RepeatMode.Off);
+        FilterChip? shuffle=null;shuffle=DesignControls.Chip("随机播放",()=>{var q=AppServices.Playback.Queue;q.Shuffle=!q.Shuffle;shuffle!.IsSelected=q.Shuffle;AppServices.Playback.Notify();return Task.CompletedTask;},AppServices.Playback.Queue.Shuffle);
         var modes=DesignControls.ChipRow(repeat,shuffle);modes.Margin=new Thickness(0,0,0,8);Header.Add(modes);
     }
     protected override Task LoadAsync(){var queue=AppServices.Playback.Queue;count.Text=queue.Tracks.Count+" 首";Replace(queue.Tracks.Select(t=>new MediaRow{Title=t.Name,Subtitle=(queue.Current?.Id==t.Id?"正在播放 · ":"")+t.ArtistText,Cover=AppServices.Offline.Cover(t),Value=t,IsCurrent=queue.Current?.Id==t.Id}));return Task.CompletedTask;}
@@ -306,7 +307,7 @@ public sealed class QueuePage : ListPage
 }
 public sealed class FmPage : BasePage
 {
-    private readonly Image art=new(){Aspect=Aspect.AspectFill,Source="forest.png"};
+    private readonly Image art=Ui.Artwork("forest.png",Md.ShapeExtraLarge);
     private readonly Label name=Ui.Line("登录后，发现更多喜欢。",TypeRole.HeadlineSmall),artist=Ui.Line("为你推荐的下一段旋律",TypeRole.BodyLarge,"OnSurfaceVariant");
     private readonly IconButton play;
     private List<Track> tracks=[];
@@ -315,7 +316,7 @@ public sealed class FmPage : BasePage
     public FmPage():base("私人 FM",showMini:false)
     {
         var stack=Stack();stack.Padding=new Thickness(24,8,24,24);
-        var cover=Ui.Artwork(art,Md.ShapeExtraLarge);cover.Margin=new Thickness(0,8,0,24);stack.Add(cover);stack.Add(name);artist.Margin=new Thickness(0,4,0,0);stack.Add(artist);
+        art.Margin=new Thickness(0,8,0,24);stack.Add(art);stack.Add(name);artist.Margin=new Thickness(0,4,0,0);stack.Add(artist);
         var controls=new Grid{ColumnDefinitions=[new(GridLength.Star),new(GridLength.Auto),new(GridLength.Star)],Margin=new Thickness(0,24),MinimumHeightRequest=96};
         controls.Add(new IconButton("next",()=>Run(Next),"下一首",IconStyle.Tonal,24,56,56,true));
         play=new IconButton("play",()=>Run(async()=>{if(current==null){if(await Actions.RequireAccount(this))await LoadAsync();return;}if(AppServices.Playback.Queue.Current?.Id==current.Id)await AppServices.Playback.ToggleAsync();else await AppServices.Playback.PlayAsync(tracks,current);}),"播放私人FM",IconStyle.Filled,36,80,80,true);controls.Add(play,1);

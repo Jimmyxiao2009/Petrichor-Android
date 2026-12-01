@@ -79,8 +79,35 @@ internal static class ResponseCacheTests
         check(fake.Payloads.Count==3&&updated.Single().Id==2,"Successful account mutations invalidate dependent cached reads");
         for(int i=0;i<2;i++){fake.Bodies.Enqueue("{\"code\":200,\"data\":[{\"id\":1,\"url\":\"https://example.org/a.mp3\"}]}");await client.GetStreamAsync(1);}
         check(fake.Payloads.Count==5,"Expiring playback URLs bypass the page cache");
+
+        const long playlistId=5000000001;
+        const string ownPlaylist="{\"code\":200,\"playlist\":{\"id\":5000000001,\"creator\":{\"userId\":123}}}";
+        fake.Bodies.Enqueue(ownPlaylist);
+        check(client.CanDeletePlaylist(await client.GetPlaylistAsync(playlistId)),"A self-created ordinary playlist exposes deletion");
+        var playlistVersion=client.Cache.Version;
+        fake.Bodies.Enqueue("{\"code\":200,\"playlist\":{\"id\":5000000001,\"creator\":{\"userId\":99}}}");
+        try{await client.DeletePlaylistAsync(playlistId);throw new Exception("Deleted another account's playlist");}
+        catch(MusicApiException e){check(e.Code==403&&fake.LastUri.AbsolutePath=="/weapi/v6/playlist/detail","Deletion rechecks remote ownership even when cached details show the playlist as owned");}
+        fake.Bodies.Enqueue("{\"code\":200,\"playlist\":{\"id\":5000000001,\"specialType\":5,\"creator\":{\"userId\":123}}}");
+        try{await client.DeletePlaylistAsync(playlistId);throw new Exception("Deleted the liked songs playlist");}
+        catch(MusicApiException e){check(e.Code==403&&fake.LastUri.AbsolutePath=="/weapi/v6/playlist/detail","Deletion protects the built-in liked songs playlist");}
+        fake.Bodies.Enqueue(ownPlaylist);
+        fake.Bodies.Enqueue("{\"code\":403,\"message\":\"删除失败\"}");
+        try{await client.DeletePlaylistAsync(playlistId);throw new Exception("Ignored failed playlist deletion");}
+        catch(MusicApiException e){check(e.Code==403&&e.Message=="删除失败"&&client.Cache.Version==playlistVersion,"Failed deletion surfaces the error without invalidating the displayed playlist");}
+
+        fake.Bodies.Enqueue(ownPlaylist);
+        fake.Bodies.Enqueue("{\"code\":200}");
+        await client.DeletePlaylistAsync(playlistId);
+        check(fake.LastUri.AbsolutePath=="/weapi/playlist/remove"&&(string)fake.LastPayload["ids"]=="[5000000001]","Deletion posts the full 64-bit playlist ID to the remove endpoint");
+        fake.Bodies.Enqueue("{\"code\":200,\"playlist\":[]}");
+        check((await client.GetMyPlaylistsAsync()).Count==0,"Successful deletion invalidates the account's cached playlist list");
+
         await client.LogoutAsync();bool loginRequired=false;try{await client.GetMyPlaylistsAsync();}catch(MusicApiException e){loginRequired=e.RequiresLogin;}
         check(loginRequired,"Cached library data never bypasses the login requirement after logout");
+        var requests=fake.Payloads.Count;
+        try{await client.DeletePlaylistAsync(playlistId);throw new Exception("Guest attempted to delete a playlist");}
+        catch(MusicApiException e){check(e.RequiresLogin&&fake.Payloads.Count==requests,"Guest playlist deletion is rejected before any network request");}
         fake.Bodies.Enqueue("{\"code\":200,\"unikey\":\"again\"}");var qr=await client.BeginQrLoginAsync();
         fake.Bodies.Enqueue("{\"code\":803}");fake.LoginCookie=true;
         fake.Bodies.Enqueue("{\"code\":200,\"profile\":{\"userId\":123,\"nickname\":\"again\"}}");await client.CheckQrLoginAsync(qr);
@@ -88,5 +115,22 @@ internal static class ResponseCacheTests
         var expiredStore=new Store();expiredStore.Entries["old"]=new(){SavedAt=DateTimeOffset.UtcNow.AddDays(-8),Data=Value(1)};
         var expired=new ResponseCache(expiredStore);var fresh=await expired.GetAsync("old",TimeSpan.FromMinutes(5),()=>Task.FromResult(Value(2)),CancellationToken.None);
         check((int)fresh["value"]==2,"Responses beyond the maximum stale age are refetched before display");
+
+        var offlineStore = new Store();
+        offlineStore.Entries["old"] = new() { SavedAt = DateTimeOffset.UtcNow.AddDays(-8), Data = Value(19) };
+        var offlineCache = new ResponseCache(offlineStore, () => false);
+        var offlineValue = await offlineCache.GetAsync("old", TimeSpan.Zero, () => throw new Exception("unexpected network"), CancellationToken.None);
+        check((int)offlineValue["value"] == 19, "An offline read uses a retained page without making a network request");
+        var unstable = new ResponseCache(offlineStore);
+        var fallback = await unstable.GetAsync("old", TimeSpan.Zero,
+            () => Task.FromException<JObject>(new MusicApiException(503, "offline")), CancellationToken.None);
+        check((int)fallback["value"] == 19, "A transient refresh error falls back to the retained page");
+        try
+        {
+            await unstable.GetAsync("old", TimeSpan.Zero,
+                () => Task.FromException<JObject>(new MusicApiException(401, "expired")), CancellationToken.None);
+            throw new Exception("Rejected session returned old page data");
+        }
+        catch (MusicApiException error) { check(error.RequiresLogin, "A failed session refresh still reports authentication failure"); }
     }
 }
